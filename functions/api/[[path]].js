@@ -100,6 +100,12 @@ async function ensureSchema(db) {
     "ALTER TABLE coupons ADD COLUMN redeemed_via TEXT",
     "CREATE INDEX IF NOT EXISTS idx_coupons_token ON coupons (redeem_token)",
     "CREATE INDEX IF NOT EXISTS idx_coupons_sms ON coupons (sms_phone, sms_sent_at)",
+    // Test mode: rows made from the test link (?test=1) are marked so they stay out of
+    // the results and can be deleted in one go from the results page.
+    "ALTER TABLE responses ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE coupons ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE sms_deals ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE sms_consent_log ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0",
   ];
   for (const sql of ADDED_LATER) {
     try {
@@ -199,23 +205,25 @@ const dealsConsentText = (store) =>
   "Msg & data rates may apply. Consent is not a condition of purchase. Reply HELP for help, STOP to cancel.";
 
 // Saves a deals opt-in (from the survey checkbox) or opt-out/opt-in (from a STOP/START reply).
-async function recordDeals(env, { phone, storeKey, action, source, consentText, request, responseId }) {
+async function recordDeals(env, { phone, storeKey, action, source, consentText, request, responseId, isTest = 0 }) {
   const now = Date.now();
   const ip = request ? request.headers.get("cf-connecting-ip") || "" : "";
   const ua = request ? clean(request.headers.get("user-agent") || "", 300) : "";
   const db = env.DB;
   const steps = [
     db.prepare(
-      "INSERT INTO sms_consent_log (phone, store, action, source, consent_text, ip, user_agent, response_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    ).bind(phone, storeKey || null, action, source, consentText || null, ip, ua, responseId || null, now),
+      "INSERT INTO sms_consent_log (phone, store, action, source, consent_text, ip, user_agent, response_id, at, is_test) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(phone, storeKey || null, action, source, consentText || null, ip, ua, responseId || null, now, isTest ? 1 : 0),
   ];
   if (action === "opt_in") {
     steps.push(db.prepare(
-      `INSERT INTO sms_deals (phone, store, status, opted_in_at, opted_out_at, source, consent_text)
-       VALUES (?1, ?2, 'subscribed', ?3, NULL, ?4, ?5)
+      // A test sign-up never turns a real sign-up into a test one; a real sign-up makes it real.
+      `INSERT INTO sms_deals (phone, store, status, opted_in_at, opted_out_at, source, consent_text, is_test)
+       VALUES (?1, ?2, 'subscribed', ?3, NULL, ?4, ?5, ?6)
        ON CONFLICT(phone) DO UPDATE SET status = 'subscribed', opted_in_at = ?3, opted_out_at = NULL,
-         source = ?4, consent_text = COALESCE(?5, sms_deals.consent_text), store = COALESCE(?2, sms_deals.store)`
-    ).bind(phone, storeKey || "lehi", now, source, consentText || null));
+         source = ?4, consent_text = COALESCE(?5, sms_deals.consent_text), store = COALESCE(?2, sms_deals.store),
+         is_test = MIN(sms_deals.is_test, ?6)`
+    ).bind(phone, storeKey || "lehi", now, source, consentText || null, isTest ? 1 : 0));
   } else {
     steps.push(db.prepare(
       "UPDATE sms_deals SET status = 'opted_out', opted_out_at = ? WHERE phone = ?"
@@ -253,17 +261,22 @@ async function textCoupon(env, request, origin, r, phoneRaw) {
   const phone = normalizePhone(phoneRaw);
   if (!phone) return { error: "Enter a 10-digit US mobile number." };
   const now = Date.now();
-  const coupon = await env.DB.prepare(
-    "SELECT * FROM coupons WHERE device = ? AND redeemed_at IS NULL AND expires_at > ? ORDER BY issued_at DESC LIMIT 1"
-  ).bind(r.device, now).first();
+  // Tests text the coupon made for that test rating; real guests get their device's newest unused coupon.
+  const coupon = r.is_test
+    ? await env.DB.prepare("SELECT * FROM coupons WHERE response_id = ? AND redeemed_at IS NULL LIMIT 1").bind(r.id).first()
+    : await env.DB.prepare(
+      "SELECT * FROM coupons WHERE device = ? AND is_test = 0 AND redeemed_at IS NULL AND expires_at > ? ORDER BY issued_at DESC LIMIT 1"
+    ).bind(r.device, now).first();
   if (!coupon) return { error: "There is no unused coupon to send." };
   if (coupon.sms_sent_at) return { ok: true, already: true };
 
-  // One texted coupon per phone number per week.
-  const other = await env.DB.prepare(
-    "SELECT code FROM coupons WHERE sms_phone = ? AND sms_sent_at > ? AND code != ? LIMIT 1"
-  ).bind(phone, now - COUPON_COOLDOWN_DAYS * DAY, coupon.code).first();
-  if (other) return { error: "We already texted a coupon to this number this week." };
+  // One texted coupon per phone number per week (test texts don't count, and tests skip the limit).
+  if (!r.is_test) {
+    const other = await env.DB.prepare(
+      "SELECT code FROM coupons WHERE sms_phone = ? AND sms_sent_at > ? AND code != ? AND is_test = 0 LIMIT 1"
+    ).bind(phone, now - COUPON_COOLDOWN_DAYS * DAY, coupon.code).first();
+    if (other) return { error: "We already texted a coupon to this number this week." };
+  }
 
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
   const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM sms_log WHERE ip = ? AND at > ?").bind(ip, now - 60 * 60 * 1000).first();
@@ -318,7 +331,7 @@ function complaintText(heading, r, origin) {
 async function runFollowups(env, origin) {
   const cutoff = Date.now() - FOLLOWUP_HOURS * 60 * 60 * 1000;
   const { results } = await env.DB.prepare(
-    "SELECT * FROM responses WHERE status = 'open' AND followup_at IS NULL AND alerted_at IS NOT NULL AND alerted_at <= ? LIMIT 20"
+    "SELECT * FROM responses WHERE status = 'open' AND is_test = 0 AND followup_at IS NULL AND alerted_at IS NOT NULL AND alerted_at <= ? LIMIT 20"
   ).bind(cutoff).all();
   let sent = 0;
   for (const r of results) {
@@ -352,16 +365,18 @@ async function handleRating(context, body, origin) {
 
   const token = newToken();
   const happy = rating >= HAPPY_FROM;
+  const isTest = body.test === true ? 1 : 0;
   const inserted = await env.DB.prepare(
-    "INSERT INTO responses (token, store, rating, device, created_at, status) VALUES (?, ?, ?, ?, ?, 'none') RETURNING id"
-  ).bind(token, storeKey, rating, device, now).first();
+    "INSERT INTO responses (token, store, rating, device, created_at, status, is_test) VALUES (?, ?, ?, ?, ?, 'none', ?) RETURNING id"
+  ).bind(token, storeKey, rating, device, now, isTest).first();
 
   // One coupon per phone per week: a repeat visit inside that window gets the same
   // coupon back if it is still unused, and no new one if it was already used.
   let coupon = null;
-  const recent = await env.DB.prepare(
-    "SELECT code, expires_at, redeemed_at FROM coupons WHERE device = ? AND issued_at > ? ORDER BY issued_at DESC LIMIT 1"
-  ).bind(device, now - COUPON_COOLDOWN_DAYS * DAY).first();
+  // Tests always get a fresh coupon, so every test run can be texted.
+  const recent = isTest ? null : await env.DB.prepare(
+    "SELECT code, expires_at, redeemed_at FROM coupons WHERE device = ? AND issued_at > ? AND is_test = ? ORDER BY issued_at DESC LIMIT 1"
+  ).bind(device, now - COUPON_COOLDOWN_DAYS * DAY, isTest).first();
   if (recent) {
     if (!recent.redeemed_at && recent.expires_at > now) coupon = { code: recent.code, expiresAt: recent.expires_at };
   } else {
@@ -370,8 +385,8 @@ async function handleRating(context, body, origin) {
       const expiresAt = now + COUPON_DAYS * DAY;
       try {
         await env.DB.prepare(
-          "INSERT INTO coupons (code, response_id, store, device, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
-        ).bind(code, inserted.id, storeKey, device, now, expiresAt).run();
+          "INSERT INTO coupons (code, response_id, store, device, issued_at, expires_at, is_test) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).bind(code, inserted.id, storeKey, device, now, expiresAt, isTest).run();
         coupon = { code, expiresAt };
       } catch {
         // code already exists: try another
@@ -380,7 +395,7 @@ async function handleRating(context, body, origin) {
   }
 
   context.waitUntil(runFollowups(env, origin).catch(() => {}));
-  return json({ token, happy, coupon, offer: OFFER }, 200, headers);
+  return json({ token, happy, coupon, offer: OFFER, test: Boolean(isTest) }, 200, headers);
 }
 
 // ---- Guest: "what went wrong" form ----
@@ -406,16 +421,19 @@ async function handleFeedback(context, body, origin) {
     "UPDATE responses SET comment = ?, name = ?, phone = ?, status = 'open', alerted_at = ? WHERE id = ?"
   ).bind(comment, name, phone, now, r.id).run();
 
-  const sent = await postToChat(
-    env.CHAT_WEBHOOK_ALERTS,
-    complaintText("New low rating", { ...r, comment, name, phone }, origin)
-  );
-  if (!sent) console.log("Chat alert was not delivered for response", r.id);
+  // Tests skip the Google Chat alert (and the 24-hour follow-up).
+  if (!r.is_test) {
+    const sent = await postToChat(
+      env.CHAT_WEBHOOK_ALERTS,
+      complaintText("New low rating", { ...r, comment, name, phone }, origin)
+    );
+    if (!sent) console.log("Chat alert was not delivered for response", r.id);
+  }
 
   if (wantsDeals) {
     await recordDeals(env, {
       phone: normalizePhone(phone), storeKey: r.store, action: "opt_in", source: "survey_low_rating",
-      consentText: dealsConsentText(STORES[r.store] || STORES.lehi), request, responseId: r.id,
+      consentText: dealsConsentText(STORES[r.store] || STORES.lehi), request, responseId: r.id, isTest: r.is_test,
     });
   }
 
@@ -441,7 +459,7 @@ async function handleTextMe(context, body, origin) {
   if (wantsDeals) {
     await recordDeals(env, {
       phone, storeKey: r.store, action: "opt_in", source: "survey_happy",
-      consentText: dealsConsentText(STORES[r.store] || STORES.lehi), request, responseId: r.id,
+      consentText: dealsConsentText(STORES[r.store] || STORES.lehi), request, responseId: r.id, isTest: r.is_test,
     });
   }
   if (!r.phone) {
@@ -595,18 +613,23 @@ async function handleResults(context, body) {
   const since = now - days * DAY;
   const db = env.DB;
 
-  const [ratings, open, resolved, coupons, deals] = await db.batch([
-    db.prepare("SELECT rating, created_at, google_clicked_at FROM responses WHERE store = ? AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
-    db.prepare("SELECT token, rating, comment, name, phone, created_at, alerted_at, followup_at FROM responses WHERE store = ? AND status = 'open' ORDER BY alerted_at").bind(storeKey),
-    db.prepare("SELECT rating, comment, name, phone, created_at, resolved_at, resolved_by, resolved_note FROM responses WHERE store = ? AND status = 'resolved' AND resolved_at > ? ORDER BY resolved_at DESC LIMIT 100").bind(storeKey, since),
+  const [ratings, open, resolved, coupons, deals, tests] = await db.batch([
+    db.prepare("SELECT rating, created_at, google_clicked_at FROM responses WHERE store = ? AND is_test = 0 AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
+    db.prepare("SELECT token, rating, comment, name, phone, created_at, alerted_at, followup_at FROM responses WHERE store = ? AND is_test = 0 AND status = 'open' ORDER BY alerted_at").bind(storeKey),
+    db.prepare("SELECT rating, comment, name, phone, created_at, resolved_at, resolved_by, resolved_note FROM responses WHERE store = ? AND is_test = 0 AND status = 'resolved' AND resolved_at > ? ORDER BY resolved_at DESC LIMIT 100").bind(storeKey, since),
     db.prepare(
       `SELECT COUNT(*) AS issued,
               SUM(CASE WHEN redeemed_at IS NOT NULL THEN 1 ELSE 0 END) AS redeemed,
               SUM(CASE WHEN redeemed_at IS NULL AND expires_at < ?1 THEN 1 ELSE 0 END) AS expired,
               SUM(CASE WHEN redeemed_at IS NULL AND expires_at >= ?1 THEN 1 ELSE 0 END) AS unused
-       FROM coupons WHERE store = ?2 AND issued_at > ?3`
+       FROM coupons WHERE store = ?2 AND is_test = 0 AND issued_at > ?3`
     ).bind(now, storeKey, since),
-    db.prepare("SELECT phone, status, opted_in_at, opted_out_at, source FROM sms_deals WHERE store = ? ORDER BY opted_in_at DESC LIMIT 1000").bind(storeKey),
+    db.prepare("SELECT phone, status, opted_in_at, opted_out_at, source FROM sms_deals WHERE store = ? AND is_test = 0 ORDER BY opted_in_at DESC LIMIT 1000").bind(storeKey),
+    db.prepare(
+      `SELECT (SELECT COUNT(*) FROM responses WHERE is_test = 1) AS ratings,
+              (SELECT COUNT(*) FROM coupons WHERE is_test = 1) AS coupons,
+              (SELECT COUNT(*) FROM sms_deals WHERE is_test = 1) AS deals`
+    ),
   ]);
 
   const rows = ratings.results;
@@ -649,6 +672,7 @@ async function handleResults(context, body) {
       receivedAt: when(r.created_at), resolvedAt: when(r.resolved_at), resolvedBy: r.resolved_by, note: r.resolved_note,
     })),
     coupons: { issued: c.issued || 0, redeemed: c.redeemed || 0, expired: c.expired || 0, unused: c.unused || 0 },
+    tests: tests.results[0] || { ratings: 0, coupons: 0, deals: 0 },
     deals: {
       subscribed: deals.results.filter((d) => d.status === "subscribed").length,
       optedOut: deals.results.filter((d) => d.status === "opted_out").length,
@@ -662,6 +686,21 @@ async function handleResults(context, body) {
       })),
     },
   });
+}
+
+// ---- Manager: delete everything made from the test link ----
+async function handleDeleteTests(context, body) {
+  const { env, request } = context;
+  const denied = await checkManager(env, request, body.password);
+  if (denied) return denied;
+  const db = env.DB;
+  const [c, r, d, l] = await db.batch([
+    db.prepare("DELETE FROM coupons WHERE is_test = 1 OR response_id IN (SELECT id FROM responses WHERE is_test = 1)"),
+    db.prepare("DELETE FROM responses WHERE is_test = 1"),
+    db.prepare("DELETE FROM sms_deals WHERE is_test = 1"),
+    db.prepare("DELETE FROM sms_consent_log WHERE is_test = 1"),
+  ]);
+  return json({ ok: true, deleted: { coupons: c.meta.changes, ratings: r.meta.changes, deals: d.meta.changes, log: l.meta.changes } });
 }
 
 export async function onRequest(context) {
@@ -715,6 +754,7 @@ export async function onRequest(context) {
     if (route === "textme") return await handleTextMe(context, body, origin);
     if (route === "redeem-link") return await handleRedeemLink(context, body);
     if (route === "results") return await handleResults(context, body);
+    if (route === "delete-tests") return await handleDeleteTests(context, body);
     return json({ error: "Not found." }, 404);
   } catch (err) {
     console.log("Error:", err && err.stack ? err.stack : err);

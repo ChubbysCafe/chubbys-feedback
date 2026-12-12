@@ -74,6 +74,17 @@
     <h2>Resolved complaints</h2>
     <div class="cards" id="resolved"></div>
     <p class="small muted">"Google taps" counts guests who tapped a Google review link. It cannot show whether they posted a review. Counting started when this page was added.</p>
+
+    <h2>Test data</h2>
+    <div class="testBox">
+      <p class="small" id="testSummary"></p>
+      <div class="row">
+        <span class="small muted">Test link: <a href="/?s=lehi&amp;test=1" target="_blank" rel="noopener">feedback.chubbyscafe.com/?s=lehi&amp;test=1</a></span>
+        <button class="btn danger" type="button" id="deleteTests">Delete test data</button>
+      </div>
+      <p class="msg" id="testMsg" role="status" hidden></p>
+      <p class="small muted">Ratings made from the test link send real texts but skip Google Chat alerts and stay out of every number above. Deleting removes only test data, never real guests.</p>
+    </div>
   </div>
 </main>
 <script>
@@ -169,8 +180,41 @@ function render(d) {
       el("td", "n", r.count), el("td", "n", r.average.toFixed(2)), el("td", "n", r.happy));
     return tr;
   }) : [(() => { const tr = el("tr"); const td = el("td", "muted", "No ratings in this period."); td.colSpan = 4; tr.append(td); return tr; })()]));
+  const t = d.tests || { ratings: 0, coupons: 0, deals: 0 };
+  const testTotal = t.ratings + t.coupons + t.deals;
+  $("testSummary").textContent = testTotal
+    ? `${t.ratings} test rating${t.ratings === 1 ? "" : "s"}, ${t.coupons} test coupon${t.coupons === 1 ? "" : "s"}, ${t.deals} test deals sign-up${t.deals === 1 ? "" : "s"}.`
+    : "No test data right now.";
+  $("deleteTests").disabled = !testTotal;
+  $("deleteTests").textContent = "Delete test data";
+  confirmArmed = false;
   $("signedIn").hidden = false;
 }
+
+// Two taps to delete: the first asks "Tap again", the second deletes.
+let confirmArmed = false;
+$("deleteTests").addEventListener("click", async () => {
+  const btn = $("deleteTests");
+  if (!confirmArmed) {
+    confirmArmed = true;
+    btn.textContent = "Tap again to delete";
+    setTimeout(() => { if (confirmArmed) { confirmArmed = false; btn.textContent = "Delete test data"; } }, 5000);
+    return;
+  }
+  confirmArmed = false;
+  btn.disabled = true;
+  const msg = $("testMsg");
+  try {
+    const res = await post("delete-tests", { password: $("password").value });
+    msg.className = "msg ok";
+    msg.textContent = `Deleted ${res.deleted.ratings} test ratings and ${res.deleted.coupons} test coupons.`;
+    msg.hidden = false;
+    await load();
+    $("testMsg").hidden = false;
+  } catch (e) {
+    msg.className = "msg bad"; msg.textContent = e.message; msg.hidden = false; btn.disabled = false;
+  }
+});
 
 async function load() {
   const err = $("error"); err.hidden = true;
