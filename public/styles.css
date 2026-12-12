@@ -37,6 +37,7 @@ textarea { resize: vertical; min-height: 110px; }
 .btn { display: flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 20px; border: none; border-radius: 10px;
   background: var(--red); color: #fff; font: inherit; font-size: 17px; font-weight: 700; text-decoration: none; cursor: pointer; width: 100%; }
 .btn[disabled] { opacity: .6; cursor: default; }
+.btn.alt { background: #fff; color: var(--navy); border: 2px solid var(--navy); }
 .link { background: none; border: none; color: var(--muted); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; min-height: 44px; }
 a.link { display: block; text-align: center; padding: 12px 0; }
 .coupon { background: var(--surface); border: 2px dashed var(--navy); border-radius: 10px; padding: 18px; text-align: center; display: flex; flex-direction: column; gap: 6px; }

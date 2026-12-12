@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Your free cookie | Chubby's</title>
+<link rel="icon" type="image/png" href="assets/express-logo.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Rethink+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+<style>
+  .big { font-family: var(--font-display); font-size: 34px; line-height: 1.15; }
+  .redeemBtn { min-height: 76px; font-size: 22px; }
+  .done { background: var(--ok); color: #fff; border-radius: 14px; padding: 26px 18px; display: flex; flex-direction: column; gap: 8px; }
+  .done .clock { font-family: var(--font-display); font-size: 44px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .pulse { width: 16px; height: 16px; border-radius: 50%; background: #fff; margin: 0 auto; animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .25; transform: scale(.7); } }
+</style>
+</head>
+<body>
+<header class="bar"><div class="in">
+  <img src="assets/express-logo.png" alt="Chubby's Express logo">
+  <div><div class="brand" id="storeName">Chubby's</div><div class="sub" id="storeCity"></div></div>
+</div></header>
+
+<main>
+  <section class="screen center" id="loading"><p class="muted">Loading your coupon…</p></section>
+
+  <!-- Ready to redeem -->
+  <section class="screen center" id="valid" hidden>
+    <p class="muted">Your reward</p>
+    <h1 class="big" id="offer">Free cookie</h1>
+    <p>Show this screen to your cashier at the register.</p>
+    <button class="btn redeemBtn" type="button" id="redeemBtn">Cashier: tap to redeem</button>
+    <p class="small muted">Works once. Don't tap until you are at the register. Valid through <span id="expires"></span>.</p>
+    <p class="msg bad" id="error" role="alert" hidden></p>
+  </section>
+
+  <!-- Just redeemed -->
+  <section class="screen center" id="redeemed" hidden>
+    <div class="done" role="status">
+      <div class="pulse" aria-hidden="true"></div>
+      <div class="big">Redeemed</div>
+      <div id="doneOffer">Free cookie</div>
+      <div class="clock" id="clock"></div>
+      <div class="small">Redeemed <span id="redeemedAt"></span></div>
+    </div>
+    <p><strong>Cashier:</strong> give one cookie and ring it with the Review Free Cookie button.</p>
+    <p class="small muted">This green screen is live for <span id="left"></span>. A screenshot does not count: the clock must be moving.</p>
+  </section>
+
+  <!-- Used, expired or not found -->
+  <section class="screen center" id="other" hidden>
+    <h1 id="otherTitle">This coupon can't be used</h1>
+    <p class="msg bad" id="otherMsg"></p>
+    <p class="small muted">Questions? Ask a team member at the register.</p>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const linkToken = new URLSearchParams(location.search).get("c") || "";
+let timer = null;
+
+function show(id) {
+  for (const s of document.querySelectorAll("main > .screen")) s.hidden = s.id !== id;
+}
+
+function render(d) {
+  if (d.storeName) { $("storeName").textContent = d.storeName; $("storeCity").textContent = d.storeCity || ""; }
+  if (timer) { clearInterval(timer); timer = null; }
+  if (d.state === "valid") {
+    $("offer").textContent = d.offer;
+    $("expires").textContent = d.expires;
+    show("valid");
+  } else if (d.state === "redeemed") {
+    $("doneOffer").textContent = d.offer;
+    $("redeemedAt").textContent = d.redeemedAt;
+    const endsAt = Date.now() + d.secondsLeft * 1000;
+    const tick = () => {
+      const left = Math.max(0, Math.round((endsAt - Date.now()) / 1000));
+      $("clock").textContent = new Date().toLocaleTimeString("en-US");
+      $("left").textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+      if (left <= 0) load();
+    };
+    tick();
+    timer = setInterval(tick, 1000);
+    show("redeemed");
+  } else {
+    $("otherTitle").textContent = d.state === "used" ? "Already redeemed" : d.state === "expired" ? "This coupon has expired" : "Coupon not found";
+    $("otherMsg").textContent = d.message || "This coupon can't be used.";
+    show("other");
+  }
+}
+
+async function load() {
+  try {
+    const res = await fetch("/api/coupon?c=" + encodeURIComponent(linkToken));
+    render(await res.json());
+  } catch {
+    render({ state: "unknown", message: "No connection. Check your signal and reload this page." });
+  }
+}
+
+$("redeemBtn").addEventListener("click", async () => {
+  const btn = $("redeemBtn"), err = $("error");
+  btn.disabled = true; err.hidden = true;
+  try {
+    const res = await fetch("/api/redeem-link", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ c: linkToken }) });
+    if (!res.ok) throw new Error();
+    render(await res.json());
+  } catch {
+    err.textContent = "That didn't go through. Check your signal and tap again.";
+    err.hidden = false;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+load();
+</script>
+</body>
+</html>

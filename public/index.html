@@ -35,7 +35,8 @@
     <form id="feedbackForm" class="screen" novalidate>
       <div class="field"><label for="comment">What went wrong?</label><textarea id="comment" maxlength="2000"></textarea></div>
       <div class="field"><label for="name">Your name</label><input id="name" type="text" autocomplete="name" maxlength="80"></div>
-      <div class="field"><label for="phone">Mobile number so the owner can reach you</label><input id="phone" type="tel" autocomplete="tel" maxlength="30"></div>
+      <div class="field"><label for="phone">Mobile number so the owner can reach you</label><input id="phone" type="tel" autocomplete="tel" maxlength="30">
+        <p class="small muted" id="phoneNote" hidden>We'll also send one text with a link to your free cookie coupon. Message and data rates may apply. Reply STOP to opt out.</p></div>
       <p class="msg bad" id="formError" hidden></p>
       <button class="btn" type="submit" id="sendBtn">Send to the owner</button>
     </form>
@@ -49,12 +50,19 @@
     <p class="muted">Reviews help a neighborhood restaurant more than anything. Would you share your experience on Google?</p>
     <a class="btn googleLink" href="#" target="_blank" rel="noopener">Review us on Google</a>
     <div class="couponSlot"></div>
+    <form class="screen" id="textForm" hidden novalidate>
+      <div class="field"><label for="textPhone">Want your coupon by text? Enter your mobile number</label><input id="textPhone" type="tel" autocomplete="tel" maxlength="30"></div>
+      <button class="btn alt" type="submit" id="textBtn">Text me my coupon</button>
+      <p class="small muted">We'll send one text with a link to redeem your free cookie. Message and data rates may apply. Reply STOP to opt out.</p>
+      <p class="msg" id="textMsg" role="status" hidden></p>
+    </form>
   </section>
 
   <!-- 3b. Unhappy: confirmation -->
   <section class="screen" id="unhappyDone" hidden>
     <h1 id="unhappyTitle">Your message is with the owner.</h1>
     <p class="muted" id="unhappyText">Expect a call or text within 24 hours. Thank you for giving us the chance to fix it.</p>
+    <p class="msg ok" id="textedNote" hidden>We also texted you a link to your free cookie coupon.</p>
     <div class="couponSlot"></div>
     <a class="link googleLink" href="#" target="_blank" rel="noopener">You can also leave a public review on Google</a>
   </section>
@@ -65,6 +73,7 @@ const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.9 5
 const $ = (id) => document.getElementById(id);
 const storeKey = new URLSearchParams(location.search).get("s") || "lehi";
 let session = null; // { token, happy, coupon, offer, rating }
+let smsEnabled = false;
 
 function show(id) {
   for (const s of document.querySelectorAll("main > .screen")) s.hidden = s.id !== id;
@@ -116,6 +125,7 @@ async function pick(rating) {
     drawStars($("starsDetails"), rating);
     drawStars($("starsHappy"), rating);
     drawCoupon();
+    $("textForm").hidden = !(smsEnabled && data.coupon);
     show(data.happy ? "happyDone" : "details");
   } catch (err) {
     showError($("rateError"), err.message);
@@ -138,7 +148,8 @@ $("feedbackForm").addEventListener("submit", async (e) => {
   showError($("formError"), "");
   $("sendBtn").disabled = true;
   try {
-    await api("feedback", { token: session.token, comment: $("comment").value, name: $("name").value, phone: $("phone").value });
+    const sent = await api("feedback", { token: session.token, comment: $("comment").value, name: $("name").value, phone: $("phone").value });
+    $("textedNote").hidden = !sent.texted;
     show("unhappyDone");
   } catch (err) {
     showError($("formError"), err.message);
@@ -157,6 +168,23 @@ for (const a of document.querySelectorAll(".googleLink")) {
   });
 }
 
+$("textForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = $("textMsg");
+  $("textBtn").disabled = true;
+  try {
+    await api("textme", { token: session.token, phone: $("textPhone").value });
+    msg.className = "msg ok";
+    msg.textContent = "Sent! On your next visit, open the link in the text and show it at the register.";
+    $("textPhone").disabled = true; // one text per coupon: leave the button off
+  } catch (err) {
+    msg.className = "msg bad";
+    msg.textContent = err.message;
+    $("textBtn").disabled = false;
+  }
+  msg.hidden = false;
+});
+
 $("skipBtn").addEventListener("click", () => {
   $("unhappyTitle").textContent = "Thank you for telling us.";
   $("unhappyText").textContent = "We read every rating and use it to get better.";
@@ -167,6 +195,8 @@ api("store?s=" + encodeURIComponent(storeKey)).then((store) => {
   $("storeName").textContent = store.name;
   $("storeCity").textContent = store.city;
   for (const a of document.querySelectorAll(".googleLink")) a.href = store.googleReviewUrl;
+  smsEnabled = Boolean(store.smsEnabled);
+  $("phoneNote").hidden = !smsEnabled;
 }).catch((err) => showError($("rateError"), err.message));
 </script>
 </body>

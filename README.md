@@ -12,10 +12,14 @@ Guest feedback survey for Chubby's, starting with a pilot at Chubby's Express in
 6. A complaint still open after **24 hours** is posted to a second Chat space.
 7. **Results page** for the owner and manager at `https://feedback.chubbyscafe.com/results` with the manager password: ratings summary, open and resolved complaints (with a resolve button), coupon counts and a by-day table. "Google taps" counts taps on a Google review link, not posted reviews.
 
+## Coupon by text (switched off until the texting service is set up)
+
+When the three `TWILIO_` settings below are filled in, the survey offers "Text me my coupon". The guest gets one text with a link. At the register they open it and the cashier taps one button; the screen turns green with a moving clock for 5 minutes, and the coupon is marked used. Opening the link never redeems by itself. One texted coupon per phone number per week. Guests who skip the text still get the on-screen code, and the staff page keeps working. Unhappy guests who leave a mobile number are texted their coupon too.
+
 ## What is in this folder
 
 - `public/` is the website. Only this folder is published.
-  - `index.html` guest survey, `staff.html` coupon redeem page, `resolve.html` mark-resolved page, `results.html` results page, `styles.css` shared colors and fonts.
+  - `index.html` guest survey, `staff.html` coupon redeem page, `resolve.html` mark-resolved page, `r.html` one-tap redeem page opened from the text, `results.html` results page, `styles.css` shared colors and fonts.
 - `functions/api/[[path]].js` is the part that saves ratings, makes coupon codes and sends Chat messages. The store list, the offer wording, the 30-day coupon life and the 4-star cutoff are at the top of that file.
 - `.github/workflows/followup.yml` runs the hourly check for complaints open more than 24 hours.
 
@@ -32,6 +36,7 @@ The Cloudflare project needs these (Settings):
 | `CHAT_WEBHOOK_ALERTS` | Secret | Webhook link of the Chat space that gets new low ratings |
 | `CHAT_WEBHOOK_FOLLOWUP` | Secret | Webhook link of the Chat space that gets 24-hour follow-ups |
 | `MANAGER_PASSWORD` | Secret | Password for the results page. Give it only to the owner and manager; the page shows guest names and phone numbers. |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | Secrets (optional) | Twilio account details and the sending number (or a Messaging Service ID starting with MG). Texting stays off until all three are set. |
 | `CRON_KEY` | Secret | Any long random password. Put the same value in this repository's Actions secrets as `CRON_KEY`. |
 
 ## Adding a store

@@ -8,6 +8,10 @@
 //   CHAT_WEBHOOK_FOLLOWUP Google Chat webhook link for complaints still open after 24 hours
 //   CRON_KEY              password the hourly check uses (see .github/workflows/followup.yml)
 //   MANAGER_PASSWORD      password for the results page (/results), for the owner and manager
+//   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM
+//                         texting service (optional). Coupon texts stay switched off until all
+//                         three are set. TWILIO_FROM is the sending number (+1801...) or a
+//                         Messaging Service ID (starts with MG).
 
 // ---- Stores. Add a store here to give it its own survey link (?s=<key>). ----
 const STORES = {
@@ -23,6 +27,8 @@ const OFFER = "Free cookie on your next visit";
 const COUPON_DAYS = 30;               // coupon is valid this many days
 const COUPON_COOLDOWN_DAYS = 7;       // one coupon per phone per this many days
 const FOLLOWUP_HOURS = 24;            // unresolved complaints are re-sent after this long
+const TEXTS_PER_NETWORK_PER_HOUR = 30; // stops someone using the survey to spam texts
+const REDEEM_SCREEN_MINUTES = 5;      // how long the green "redeemed" screen stays valid to show
 const PIN_TRIES = 10;                 // wrong PINs allowed per 15 minutes per network
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -49,6 +55,7 @@ const SCHEMA = [
      redeemed_at INTEGER
    )`,
   `CREATE TABLE IF NOT EXISTS pin_fails (ip TEXT NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS sms_log (ip TEXT NOT NULL, at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS idx_responses_status ON responses (status, alerted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_coupons_device ON coupons (device, issued_at)`,
 ];
@@ -58,9 +65,21 @@ async function ensureSchema(db) {
   await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
   // Added after launch: when the guest tapped a Google review link. The command
   // fails harmlessly once the column exists.
-  try {
-    await db.prepare("ALTER TABLE responses ADD COLUMN google_clicked_at INTEGER").run();
-  } catch {}
+  const ADDED_LATER = [
+    "ALTER TABLE responses ADD COLUMN google_clicked_at INTEGER",
+    // Coupon by text: the link's secret, the number it went to, when, and how it was redeemed.
+    "ALTER TABLE coupons ADD COLUMN redeem_token TEXT",
+    "ALTER TABLE coupons ADD COLUMN sms_phone TEXT",
+    "ALTER TABLE coupons ADD COLUMN sms_sent_at INTEGER",
+    "ALTER TABLE coupons ADD COLUMN redeemed_via TEXT",
+    "CREATE INDEX IF NOT EXISTS idx_coupons_token ON coupons (redeem_token)",
+    "CREATE INDEX IF NOT EXISTS idx_coupons_sms ON coupons (sms_phone, sms_sent_at)",
+  ];
+  for (const sql of ADDED_LATER) {
+    try {
+      await db.prepare(sql).run();
+    } catch {}
+  }
   schemaReady = true;
 }
 
@@ -131,6 +150,90 @@ async function postToChat(url, text) {
   } catch {
     return false;
   }
+}
+
+// ---- Texting (Twilio) ----
+const smsOn = (env) => Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_FROM);
+
+// Returns a US number as +1XXXXXXXXXX, or "" if it is not a valid 10-digit number.
+function normalizePhone(raw) {
+  let d = String(raw || "").replace(/\D/g, "");
+  if (d.length === 11 && d[0] === "1") d = d.slice(1);
+  if (d.length !== 10 || d[0] === "0" || d[0] === "1") return "";
+  return "+1" + d;
+}
+
+async function sendSms(env, to, text) {
+  const base = env.TWILIO_API_BASE || "https://api.twilio.com";
+  const form = new URLSearchParams({ To: to, Body: text });
+  if (String(env.TWILIO_FROM).startsWith("MG")) form.set("MessagingServiceSid", env.TWILIO_FROM);
+  else form.set("From", env.TWILIO_FROM);
+  try {
+    const res = await fetch(`${base}/2010-04-01/Accounts/${env.TWILIO_ACCOUNT_SID}/Messages.json`, {
+      method: "POST",
+      headers: {
+        authorization: "Basic " + btoa(`${env.TWILIO_ACCOUNT_SID}:${env.TWILIO_AUTH_TOKEN}`),
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: form.toString(),
+    });
+    if (!res.ok) console.log("Text was not accepted:", res.status, (await res.text()).slice(0, 300));
+    return res.ok;
+  } catch (err) {
+    console.log("Text failed:", err);
+    return false;
+  }
+}
+
+// Texts the guest a link that redeems their coupon with one tap at the register.
+// Returns { ok: true } or { error: "what to tell the guest" }.
+async function textCoupon(env, request, origin, r, phoneRaw) {
+  if (!smsOn(env)) return { error: "Texting is not available yet. Please show the code at the register." };
+  const phone = normalizePhone(phoneRaw);
+  if (!phone) return { error: "Enter a 10-digit US mobile number." };
+  const now = Date.now();
+  const coupon = await env.DB.prepare(
+    "SELECT * FROM coupons WHERE device = ? AND redeemed_at IS NULL AND expires_at > ? ORDER BY issued_at DESC LIMIT 1"
+  ).bind(r.device, now).first();
+  if (!coupon) return { error: "There is no unused coupon to send." };
+  if (coupon.sms_sent_at) return { ok: true, already: true };
+
+  // One texted coupon per phone number per week.
+  const other = await env.DB.prepare(
+    "SELECT code FROM coupons WHERE sms_phone = ? AND sms_sent_at > ? AND code != ? LIMIT 1"
+  ).bind(phone, now - COUPON_COOLDOWN_DAYS * DAY, coupon.code).first();
+  if (other) return { error: "We already texted a coupon to this number this week." };
+
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM sms_log WHERE ip = ? AND at > ?").bind(ip, now - 60 * 60 * 1000).first();
+  if (recent && recent.n >= TEXTS_PER_NETWORK_PER_HOUR) {
+    return { error: "Too many texts from this network right now. Please show the code at the register." };
+  }
+
+  // Mark it as sent first, so two quick taps cannot send two texts.
+  // The link code is kept short so the whole text fits in one 160-character message.
+  const linkToken = coupon.redeem_token || randomString(14, "abcdefghijklmnopqrstuvwxyz0123456789");
+  const claimed = await env.DB.prepare(
+    "UPDATE coupons SET redeem_token = ?, sms_phone = ?, sms_sent_at = ? WHERE code = ? AND sms_sent_at IS NULL"
+  ).bind(linkToken, phone, now, coupon.code).run();
+  if (!claimed.meta.changes) return { ok: true, already: true };
+
+  const store = STORES[coupon.store] || { name: "Chubby's", city: "" };
+  const place = `${store.name} ${store.city.split(",")[0]}`.trim();
+  const until = new Date(coupon.expires_at).toLocaleDateString("en-US", { timeZone: "America/Denver", month: "short", day: "numeric" });
+  const sent = await sendSms(
+    env, phone,
+    `${place}: your free cookie is ready. Show at the register: ${origin}/r?c=${linkToken} Exp ${until}. Reply STOP to opt out.`
+  );
+  if (!sent) {
+    await env.DB.prepare("UPDATE coupons SET sms_phone = NULL, sms_sent_at = NULL WHERE code = ?").bind(coupon.code).run();
+    return { error: "We could not send the text. Please show the code at the register." };
+  }
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO sms_log (ip, at) VALUES (?, ?)").bind(ip, now),
+    env.DB.prepare("DELETE FROM sms_log WHERE at < ?").bind(now - DAY),
+  ]);
+  return { ok: true };
 }
 
 const when = (ms) =>
@@ -220,7 +323,7 @@ async function handleRating(context, body, origin) {
 
 // ---- Guest: "what went wrong" form ----
 async function handleFeedback(context, body, origin) {
-  const { env } = context;
+  const { env, request } = context;
   const token = clean(body.token, 64);
   const r = await env.DB.prepare("SELECT * FROM responses WHERE token = ?").bind(token).first();
   if (!r) return json({ error: "We could not find your rating. Please start again." }, 404);
@@ -242,7 +345,60 @@ async function handleFeedback(context, body, origin) {
     complaintText("New low rating", { ...r, comment, name, phone }, origin)
   );
   if (!sent) console.log("Chat alert was not delivered for response", r.id);
+
+  // If texting is on and they left a mobile number, text their coupon link as well.
+  let texted = false;
+  if (smsOn(env) && normalizePhone(phone)) {
+    const t = await textCoupon(env, request, origin, r, phone);
+    texted = t.ok === true;
+  }
+  return json({ ok: true, texted });
+}
+
+// ---- Guest: "text me my coupon" ----
+async function handleTextMe(context, body, origin) {
+  const { env, request } = context;
+  const r = await env.DB.prepare("SELECT * FROM responses WHERE token = ?").bind(clean(body.token, 64)).first();
+  if (!r) return json({ error: "We could not find your rating. Please start again." }, 404);
+  const t = await textCoupon(env, request, origin, r, body.phone);
+  if (t.error) return json({ error: t.error }, 400);
+  if (!r.phone) {
+    await env.DB.prepare("UPDATE responses SET phone = ? WHERE id = ?").bind(clean(body.phone, 30), r.id).run();
+  }
   return json({ ok: true });
+}
+
+// ---- Coupon link from the text: look it up, and redeem it with one tap ----
+async function couponByLink(env, linkToken) {
+  if (!/^[a-z0-9]{14}$/.test(linkToken)) return null;
+  return env.DB.prepare("SELECT * FROM coupons WHERE redeem_token = ?").bind(linkToken).first();
+}
+
+function couponView(c) {
+  const now = Date.now();
+  if (!c) return { state: "unknown", message: "We could not find this coupon. Check that you opened the full link from your text." };
+  const store = STORES[c.store] || { name: "Chubby's", city: "" };
+  const base = { storeName: store.name, storeCity: store.city, offer: OFFER.replace(" on your next visit", "") };
+  if (c.redeemed_at) {
+    const secondsLeft = Math.round((c.redeemed_at + REDEEM_SCREEN_MINUTES * 60000 - now) / 1000);
+    return secondsLeft > 0
+      ? { ...base, state: "redeemed", redeemedAt: when(c.redeemed_at), secondsLeft }
+      : { ...base, state: "used", message: `This coupon was already redeemed on ${when(c.redeemed_at)}.` };
+  }
+  if (c.expires_at < now) return { ...base, state: "expired", message: `This coupon expired on ${when(c.expires_at)}.` };
+  return { ...base, state: "valid", expires: when(c.expires_at) };
+}
+
+async function handleRedeemLink(context, body) {
+  const { env } = context;
+  const linkToken = clean(body.c, 40);
+  const now = Date.now();
+  if (/^[a-z0-9]{14}$/.test(linkToken)) {
+    await env.DB.prepare(
+      "UPDATE coupons SET redeemed_at = ?, redeemed_via = 'link' WHERE redeem_token = ? AND redeemed_at IS NULL AND expires_at >= ?"
+    ).bind(now, linkToken, now).run();
+  }
+  return json(couponView(await couponByLink(env, linkToken)));
 }
 
 // ---- Staff: redeem a coupon ----
@@ -257,7 +413,7 @@ async function handleRedeem(context, body) {
   if (c.redeemed_at) return json({ result: "used", message: `Already used on ${when(c.redeemed_at)}.` });
   const now = Date.now();
   if (c.expires_at < now) return json({ result: "expired", message: `Expired on ${when(c.expires_at)}.` });
-  const done = await env.DB.prepare("UPDATE coupons SET redeemed_at = ? WHERE code = ? AND redeemed_at IS NULL").bind(now, code).run();
+  const done = await env.DB.prepare("UPDATE coupons SET redeemed_at = ?, redeemed_via = 'staff' WHERE code = ? AND redeemed_at IS NULL").bind(now, code).run();
   if (!done.meta.changes) return json({ result: "used", message: "Already used a moment ago." });
   return json({ result: "valid", message: `Valid. ${OFFER.replace(" on your next visit", "")}. Now marked as used.` });
 }
@@ -382,7 +538,13 @@ export async function onRequest(context) {
       const key = url.searchParams.get("s") || "lehi";
       const store = STORES[key];
       if (!store) return json({ error: "Unknown store." }, 404);
-      return json({ key, name: store.name, city: store.city, googleReviewUrl: store.googleReviewUrl, offer: OFFER, happyFrom: HAPPY_FROM });
+      return json({ key, name: store.name, city: store.city, googleReviewUrl: store.googleReviewUrl, offer: OFFER, happyFrom: HAPPY_FROM, smsEnabled: smsOn(env) });
+    }
+
+    // Opening the link from the text only looks the coupon up. It never redeems it,
+    // because phones open links on their own to make previews.
+    if (request.method === "GET" && route === "coupon") {
+      return json(couponView(await couponByLink(env, url.searchParams.get("c") || "")));
     }
 
     if (route === "cron") {
@@ -405,6 +567,8 @@ export async function onRequest(context) {
     if (route === "redeem") return await handleRedeem(context, body);
     if (route === "resolve") return await handleResolve(context, body);
     if (route === "click") return await handleClick(context, body);
+    if (route === "textme") return await handleTextMe(context, body, origin);
+    if (route === "redeem-link") return await handleRedeemLink(context, body);
     if (route === "results") return await handleResults(context, body);
     return json({ error: "Not found." }, 404);
   } catch (err) {
