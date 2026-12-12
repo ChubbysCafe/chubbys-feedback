@@ -90,6 +90,7 @@
       <div class="field"><span class="flabel">What do you want to do?</span>
         <div class="seg col">
           <label><input type="radio" name="action" value="coupon"> Text a make-it-right coupon (marks it resolved)</label>
+          <label><input type="radio" name="action" value="offer"> Leave an offer on file for their next visit, no text (marks it resolved)</label>
           <label><input type="radio" name="action" value="resolve"> Mark resolved, no coupon</label>
           <label><input type="radio" name="action" value="open"> Save as open, follow up later</label>
         </div></div>
@@ -99,6 +100,10 @@
       <div class="row2"><button class="btn" type="submit" id="lgGo">Save complaint</button><button class="link" type="button" id="lgCancel">Cancel</button></div>
     </form>
     <div class="cards" id="open"></div>
+
+    <h2>Offers on file</h2>
+    <p class="small muted">Waiting for the guest's next visit. Cashiers see these on the <a href="/staff">staff page</a> (staff PIN) with only the last 4 digits of the phone.</p>
+    <div id="offersBox"></div>
 
     <h2>Coupons</h2>
     <div class="tiles" id="coupons"></div>
@@ -132,6 +137,7 @@
     </div>
   </div>
 </main>
+<script src="offers.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 // Builds an element with plain text only, so guest comments can never run as code.
@@ -173,7 +179,7 @@ function complaintCard(c, isOpen) {
   card.append(who);
   if (c.loggedBy) card.append(el("div", "small muted", "Logged by " + c.loggedBy));
   for (const m of c.makeRight || []) {
-    card.append(el("div", "mr", `${m.offer} · ${m.texted ? "texted" : "code " + m.code + ", not texted"} by ${m.by || "manager"} ${m.sentAt} · ${m.state}`));
+    card.append(el("div", "mr", `${m.offer} · ${m.onFile ? "on file" : m.texted ? "texted" : "code " + m.code + ", not texted"} by ${m.by || "manager"} ${m.sentAt} · ${m.state}`));
   }
   if (c.phone) card.append(sendCouponBox(c));
   if (!isOpen) {
@@ -196,7 +202,7 @@ function complaintCard(c, isOpen) {
 }
 
 // Coupon picker: the set list plus "Other" (typed in). Returns { box, read }.
-function couponPicker(idPrefix, needConsent) {
+function couponPicker(idPrefix, needConsent, onFile) {
   const box = el("div", "couponFields");
   const lab = el("label", "", "Coupon for"); lab.htmlFor = idPrefix + "Item";
   const sel = el("select"); sel.id = idPrefix + "Item";
@@ -215,7 +221,9 @@ function couponPicker(idPrefix, needConsent) {
     cl.append(consent, el("span", "", "The guest agreed to get a text with this coupon."));
     box.append(cl);
   }
-  box.append(el("div", "small muted", "Texted as a one-tap link, good for 30 days. Cashiers ring it with the Make It Right button in Genius."));
+  box.append(el("div", "small muted", onFile
+    ? "Kept on file for 30 days. Staff find it on the staff page by the guest's name or phone, tap Redeem, and ring it with the Make It Right button in Genius."
+    : "Texted as a one-tap link, good for 30 days. Cashiers ring it with the Make It Right button in Genius."));
   return { box, read: () => ({ item: sel.value, other: other.value, consent: consent ? consent.checked : undefined }) };
 }
 
@@ -299,7 +307,9 @@ function render(d) {
   $("deleteTests").textContent = "Delete test data";
   confirmArmed = false;
   $("signedIn").hidden = false;
+  offersUi.load().catch(() => {});
 }
+const offersUi = mountOffers($("offersBox"), () => ({ password: $("password").value }));
 
 // Download every low rating since launch as a spreadsheet file (CSV opens in Excel and Google Sheets).
 $("downloadLow").addEventListener("click", async () => {
@@ -345,10 +355,15 @@ $("lgCancel").addEventListener("click", () => { resetLog(); $("logForm").hidden 
 for (const r of document.querySelectorAll("#logForm input[name=action]")) {
   r.addEventListener("change", () => {
     const a = r.value;
-    $("lgCouponFields").hidden = a !== "coupon";
-    if (a === "coupon" && !lgPick) { lgPick = couponPicker("lg", true); $("lgCouponFields").replaceChildren(...lgPick.box.childNodes); }
+    const wantsItem = a === "coupon" || a === "offer";
+    $("lgCouponFields").hidden = !wantsItem;
+    // The picker is rebuilt for each choice: texting needs the consent box, an offer on file doesn't.
+    if (wantsItem) {
+      lgPick = a === "coupon" ? couponPicker("lg", true) : couponPicker("lg", false, true);
+      $("lgCouponFields").replaceChildren(...lgPick.box.childNodes);
+    } else lgPick = null;
     $("lgNoteField").hidden = a === "open";
-    $("lgGo").textContent = a === "coupon" ? "Save and text coupon" : a === "resolve" ? "Save as resolved" : "Save as open";
+    $("lgGo").textContent = a === "coupon" ? "Save and text coupon" : a === "offer" ? "Save and leave offer" : a === "resolve" ? "Save as resolved" : "Save as open";
   });
 }
 $("logForm").addEventListener("submit", async (e) => {
@@ -362,7 +377,9 @@ $("logForm").addEventListener("submit", async (e) => {
       channel: val("channel"), action: val("action"), name: $("lgName").value, phone: $("lgPhone").value,
       comment: $("lgComment").value, by: $("lgBy").value, note: $("lgNote").value, ...(lgPick ? lgPick.read() : {}),
     });
-    flash = res.coupon ? "Complaint saved. " + couponResult(res) : res.status === "open" ? "Complaint saved as open." : "Complaint saved as resolved.";
+    flash = res.coupon ? "Complaint saved. " + couponResult(res)
+      : res.offer ? `Complaint saved. Offer on file: ${res.offer.offer}, good through ${res.offer.expires}. The guest can redeem it in person by name or phone.`
+      : res.status === "open" ? "Complaint saved as open." : "Complaint saved as resolved.";
     resetLog();
     await load();
   } catch (err) {
