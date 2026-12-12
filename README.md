@@ -4,9 +4,9 @@ Guest feedback survey for Chubby's, starting with a pilot at Chubby's Express in
 
 ## What it does
 
-1. A guest scans a QR code and taps 1 to 5 stars. Survey link for Lehi: `https://feedback.chubbyscafe.com/?s=lehi`
-2. **4 or 5 stars:** a large "Review us on Google" button and a free-cookie coupon code.
-3. **1 to 3 stars:** a "Let us make this right" form. Sending it posts an alert to a Google Chat space with the comment, name, phone number and a "Mark resolved" link. The guest still gets the coupon and a small Google review link.
+1. A guest scans a QR code and taps one of three faces: Loved it, It was OK, Not good (saved as 5, 3 and 1). Survey link for Lehi: `https://feedback.chubbyscafe.com/?s=lehi`
+2. **Loved it:** a large "Review us on Google" button, then "Get your free cookie by text" (phone number, optional deals checkbox). Guests who tap "No thanks, show my code" get the on-screen code instead.
+3. **It was OK or Not good:** a "Let us make this right" form. Sending it posts an alert to a Google Chat space with the comment, name, phone number and a "Mark resolved" link. The guest still gets the coupon (texted if they left a number, otherwise the text-or-code step) and a small Google review link. Every guest is offered a Google link, as Google's review policy requires.
 4. **Staff redeem coupons** at `https://feedback.chubbyscafe.com/staff` with the staff PIN. Each code works once and lasts 30 days. One coupon per phone per week.
 5. **Staff mark a complaint resolved** from the link in the alert, with the staff PIN.
 6. A complaint still open after **24 hours** is posted to a second Chat space.
@@ -16,10 +16,18 @@ Guest feedback survey for Chubby's, starting with a pilot at Chubby's Express in
 
 When the three `TWILIO_` settings below are filled in, the survey offers "Text me my coupon". The guest gets one text with a link. At the register they open it and the cashier taps one button; the screen turns green with a moving clock for 5 minutes, and the coupon is marked used. Opening the link never redeems by itself. One texted coupon per phone number per week. Guests who skip the text still get the on-screen code, and the staff page keeps working. Unhappy guests who leave a mobile number are texted their coupon too.
 
+## Deals by text (opt-in) and policy pages
+
+Both phone-number screens have a separate, unchecked box: "Also text me deals and specials from Chubby's Express Lehi. Up to 4 msgs/month..." with Privacy Policy and Terms links under it (`/privacy`, `/terms`). Guests get the coupon whether or not they check it. Each opt-in is saved with the phone number, time, store and the exact wording shown, and listed on the results page under "Deals text list".
+
+The phone box on the 4–5 star screen shows even while texting is off: the number and any opt-in are saved and the guest is told to screenshot the on-screen code.
+
+**STOP/START replies:** in Twilio, set the sending number's (or Messaging Service's) incoming message webhook to `https://feedback.chubbyscafe.com/api/twilio-inbound` (HTTP POST). STOP marks the number opted out on the deals list; START puts it back. Twilio itself still blocks texts after STOP and sends the standard STOP/HELP replies.
+
 ## What is in this folder
 
 - `public/` is the website. Only this folder is published.
-  - `index.html` guest survey, `staff.html` coupon redeem page, `resolve.html` mark-resolved page, `r.html` one-tap redeem page opened from the text, `results.html` results page, `styles.css` shared colors and fonts.
+  - `index.html` guest survey, `staff.html` coupon redeem page, `resolve.html` mark-resolved page, `r.html` one-tap redeem page opened from the text, `privacy.html` and `terms.html` policy pages, `results.html` results page, `styles.css` shared colors and fonts.
 - `functions/api/[[path]].js` is the part that saves ratings, makes coupon codes and sends Chat messages. The store list, the offer wording, the 30-day coupon life and the 4-star cutoff are at the top of that file.
 - `.github/workflows/followup.yml` runs the hourly check for complaints open more than 24 hours.
 

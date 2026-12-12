@@ -18,62 +18,90 @@
 </div></header>
 
 <main>
-  <!-- 1. Star rating -->
+  <!-- 1. Rating: three faces -->
   <section class="screen center" id="rate">
     <h1>How was your visit today?</h1>
-    <p class="muted">Tap a star. It takes about 30 seconds, and you get a free cookie on your next visit.</p>
-    <div class="stars" id="starButtons"></div>
-    <div class="scale"><span>Not good</span><span>Great</span></div>
+    <p class="muted">Tap a face. It takes about 30 seconds, and you get a free cookie on your next visit.</p>
+    <div class="faces" id="faceButtons"></div>
     <p class="msg bad" id="rateError" hidden></p>
   </section>
 
-  <!-- 2. Low rating: reach the owner -->
+  <!-- 2. Neutral or sad: reach the owner -->
   <section class="screen" id="details" hidden>
-    <div class="stars shown" id="starsDetails" aria-hidden="true"></div>
+    <div class="faceShown" id="faceDetails" aria-hidden="true"></div>
     <h1>We're sorry. Let us make this right.</h1>
     <p class="muted">Your message goes straight to the owner of this location, who will contact you personally.</p>
     <form id="feedbackForm" class="screen" novalidate>
       <div class="field"><label for="comment">What went wrong?</label><textarea id="comment" maxlength="2000"></textarea></div>
       <div class="field"><label for="name">Your name</label><input id="name" type="text" autocomplete="name" maxlength="80"></div>
       <div class="field"><label for="phone">Mobile number so the owner can reach you</label><input id="phone" type="tel" autocomplete="tel" maxlength="30">
-        <p class="small muted" id="phoneNote" hidden>We'll also send one text with a link to your free cookie coupon. Message and data rates may apply. Reply STOP to opt out.</p></div>
+        <p class="small muted" id="phoneNote" hidden>We'll also send one text with a link to your free cookie. Msg &amp; data rates may apply. Reply STOP to opt out.</p></div>
+      <div class="field">
+        <label class="check" for="dealsLow"><input type="checkbox" id="dealsLow"><span class="dealsText">Also text me deals and specials from Chubby's Express Lehi. Up to 4 msgs/month. Msg &amp; data rates may apply. Consent is not a condition of purchase. Reply HELP for help, STOP to cancel.</span></label>
+        <p class="small legal"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
+      </div>
       <p class="msg bad" id="formError" hidden></p>
       <button class="btn" type="submit" id="sendBtn">Send to the owner</button>
     </form>
     <button class="link" type="button" id="skipBtn">Skip this</button>
   </section>
 
-  <!-- 3a. Happy: ask for the Google review -->
+  <!-- 3a. Love: ask for the Google review, then the coupon -->
   <section class="screen" id="happyDone" hidden>
-    <div class="stars shown" id="starsHappy" aria-hidden="true"></div>
+    <div class="faceShown" id="faceHappy" aria-hidden="true"></div>
     <h1>Thank you! One last favor?</h1>
     <p class="muted">Reviews help a neighborhood restaurant more than anything. Would you share your experience on Google?</p>
     <a class="btn googleLink" href="#" target="_blank" rel="noopener">Review us on Google</a>
     <div class="couponSlot"></div>
-    <form class="screen" id="textForm" hidden novalidate>
-      <div class="field"><label for="textPhone">Want your coupon by text? Enter your mobile number</label><input id="textPhone" type="tel" autocomplete="tel" maxlength="30"></div>
-      <button class="btn alt" type="submit" id="textBtn">Text me my coupon</button>
-      <p class="small muted">We'll send one text with a link to redeem your free cookie. Message and data rates may apply. Reply STOP to opt out.</p>
-      <p class="msg" id="textMsg" role="status" hidden></p>
-    </form>
   </section>
 
-  <!-- 3b. Unhappy: confirmation -->
+  <!-- 3b. Neutral or sad: confirmation, then the coupon -->
   <section class="screen" id="unhappyDone" hidden>
     <h1 id="unhappyTitle">Your message is with the owner.</h1>
     <p class="muted" id="unhappyText">Expect a call or text within 24 hours. Thank you for giving us the chance to fix it.</p>
-    <p class="msg ok" id="textedNote" hidden>We also texted you a link to your free cookie coupon.</p>
     <div class="couponSlot"></div>
     <a class="link googleLink" href="#" target="_blank" rel="noopener">You can also leave a public review on Google</a>
   </section>
 </main>
 
+<!-- Coupon step: text first, the on-screen code for guests who skip -->
+<template id="couponStepTpl">
+  <form class="couponStep" novalidate>
+    <div class="stepHead">
+      <div class="offer"></div>
+      <p class="small muted kicker"></p>
+    </div>
+    <div class="field"><label>Mobile number<input class="stepPhone" type="tel" autocomplete="tel" maxlength="30" inputmode="tel"></label></div>
+    <button class="btn alt stepBtn" type="submit">Text me my free cookie</button>
+    <p class="small muted">We'll send one text with a link to redeem your free cookie. Msg &amp; data rates may apply. Reply STOP to opt out.</p>
+    <div class="field">
+      <label class="check"><input type="checkbox" class="stepDeals"><span class="dealsText">Also text me deals and specials from Chubby's Express Lehi. Up to 4 msgs/month. Msg &amp; data rates may apply. Consent is not a condition of purchase. Reply HELP for help, STOP to cancel.</span></label>
+      <p class="small legal"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
+    </div>
+    <p class="msg stepMsg" role="status" hidden></p>
+    <button class="link stepSkip" type="button">No thanks, show my code</button>
+  </form>
+</template>
+
 <script>
-const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.6l-5.8 3.1 1.1-6.5L2.6 9.6l6.5-.9z"></path></svg>';
+// Three original faces drawn for this site. Rating stored as 5 (love), 3 (neutral), 1 (sad).
+const FACE_BASE = '<circle cx="32" cy="32" r="29" fill="#ffc83d" stroke="#1b2a4e" stroke-width="2.5"/>';
+const HEART = (x) => `<path transform="translate(${x} 18)" d="M7 13.5C3 10.6 0 8 0 4.6 0 2 2 0 4.4 0 5.6 0 6.6.6 7 1.6 7.4.6 8.4 0 9.6 0 12 0 14 2 14 4.6 14 8 11 10.6 7 13.5z" fill="#c8102e"/>`;
+const FACES = [
+  { rating: 5, key: "love", label: "Loved it",
+    svg: FACE_BASE + HEART(13) + HEART(37) + '<path d="M18 38h28c0 8-6.3 13-14 13s-14-5-14-13z" fill="#1b2a4e"/>' },
+  { rating: 3, key: "neutral", label: "It was OK",
+    svg: FACE_BASE + '<ellipse cx="23" cy="26" rx="3.6" ry="4.4" fill="#1b2a4e"/><ellipse cx="41" cy="26" rx="3.6" ry="4.4" fill="#1b2a4e"/><path d="M21 42h22" stroke="#1b2a4e" stroke-width="3.5" stroke-linecap="round"/>' },
+  { rating: 1, key: "sad", label: "Not good",
+    svg: FACE_BASE + '<ellipse cx="23" cy="26" rx="3.6" ry="4.6" fill="#1b2a4e"/><ellipse cx="41" cy="26" rx="3.6" ry="4.6" fill="#1b2a4e"/><path d="M20 47c2.6-6 7-9 12-9s9.4 3 12 9" fill="none" stroke="#1b2a4e" stroke-width="3.5" stroke-linecap="round"/>' },
+];
+const faceSvg = (f, size) => `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">${f.svg}</svg>`;
+
 const $ = (id) => document.getElementById(id);
 const storeKey = new URLSearchParams(location.search).get("s") || "lehi";
-let session = null; // { token, happy, coupon, offer, rating }
+let session = null; // { token, happy, coupon, offer, rating, texted }
 let smsEnabled = false;
+let dealsText = "";
 
 function show(id) {
   for (const s of document.querySelectorAll("main > .screen")) s.hidden = s.id !== id;
@@ -90,57 +118,108 @@ async function api(path, body) {
   return data;
 }
 
-function drawStars(el, rating) {
-  el.innerHTML = "";
-  for (let n = 1; n <= 5; n++) {
-    const span = document.createElement("span");
-    span.innerHTML = STAR;
-    if (n <= rating) span.firstChild.classList.add("on");
-    el.appendChild(span);
-  }
+function couponBox() {
+  const until = new Date(session.coupon.expiresAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  const box = document.createElement("div");
+  box.className = "coupon";
+  box.innerHTML = '<div class="small muted"></div><div class="offer"></div><div class="code"></div><div class="small muted"></div>';
+  box.children[0].textContent = session.happy ? "Yours either way, for the survey" : "For your time";
+  box.children[1].textContent = session.offer;
+  box.children[2].textContent = session.coupon.code;
+  box.children[3].textContent = "Show this code at the register. Valid once, through " + until + ". Take a screenshot to save it.";
+  return box;
 }
 
-function drawCoupon() {
-  for (const slot of document.querySelectorAll(".couponSlot")) {
+function sentNote(text) {
+  const p = document.createElement("p");
+  p.className = "msg ok";
+  p.textContent = text;
+  return p;
+}
+
+// Fills the coupon area of a screen: the text-first step, the code, or a "we texted you" note.
+function drawCouponArea(screenId, mode) {
+  const slot = document.querySelector("#" + screenId + " .couponSlot");
+  slot.innerHTML = "";
+  if (!session || !session.coupon) return;
+  if (mode === "texted") { slot.appendChild(sentNote("We texted you a link to your free cookie. On your next visit, open it and show it at the register.")); return; }
+  if (mode === "code") { slot.appendChild(couponBox()); return; }
+
+  const form = $("couponStepTpl").content.firstElementChild.cloneNode(true);
+  form.querySelector(".offer").textContent = "Get your free cookie by text";
+  form.querySelector(".kicker").textContent = session.happy
+    ? "Yours either way, for the survey. Enter your number and we'll text you a link to show at the register."
+    : "For your time. Enter your number and we'll text you a link to show at the register.";
+  if (dealsText) form.querySelector(".dealsText").textContent = dealsText;
+  const id = screenId + "Phone";
+  const input = form.querySelector(".stepPhone");
+  input.id = id;
+  const dealsBox = form.querySelector(".stepDeals");
+  dealsBox.id = screenId + "Deals";
+  const msg = form.querySelector(".stepMsg");
+  const btn = form.querySelector(".stepBtn");
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    msg.hidden = true;
+    btn.disabled = true;
+    try {
+      const res = await api("textme", { token: session.token, phone: input.value, deals: dealsBox.checked });
+      const extra = res.deals ? " You're signed up for deals by text." : "";
+      slot.innerHTML = "";
+      if (res.texted) {
+        slot.appendChild(sentNote("Sent! On your next visit, open the link in the text and show it at the register." + extra));
+      } else {
+        // Texting not switched on: fall back to the on-screen code.
+        if (extra) slot.appendChild(sentNote(extra.trim()));
+        slot.appendChild(couponBox());
+      }
+    } catch (err) {
+      msg.className = "msg bad stepMsg";
+      msg.textContent = err.message;
+      msg.hidden = false;
+      btn.disabled = false;
+    }
+  });
+  form.querySelector(".stepSkip").addEventListener("click", () => {
     slot.innerHTML = "";
-    if (!session || !session.coupon) continue;
-    const until = new Date(session.coupon.expiresAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
-    const box = document.createElement("div");
-    box.className = "coupon";
-    box.innerHTML = '<div class="small muted"></div><div class="offer"></div><div class="code"></div><div class="small muted"></div>';
-    box.children[0].textContent = session.happy ? "Yours either way, for the survey" : "For your time";
-    box.children[1].textContent = session.offer;
-    box.children[2].textContent = session.coupon.code;
-    box.children[3].textContent = "Show this code at the register. Valid once, through " + until + ". Take a screenshot to save it.";
-    slot.appendChild(box);
-  }
+    slot.appendChild(couponBox());
+  });
+  slot.appendChild(form);
+}
+
+function drawFace(el, rating) {
+  const f = FACES.find((x) => x.rating === rating) || FACES[1];
+  el.innerHTML = faceSvg(f, 48);
 }
 
 async function pick(rating) {
   showError($("rateError"), "");
-  for (const b of $("starButtons").children) b.disabled = true;
+  for (const b of $("faceButtons").children) b.disabled = true;
   try {
     const data = await api("rating", { store: storeKey, rating });
     session = { ...data, rating };
-    drawStars($("starsDetails"), rating);
-    drawStars($("starsHappy"), rating);
-    drawCoupon();
-    $("textForm").hidden = !(smsEnabled && data.coupon);
+    drawFace($("faceDetails"), rating);
+    drawFace($("faceHappy"), rating);
+    if (data.happy) drawCouponArea("happyDone", "step");
     show(data.happy ? "happyDone" : "details");
   } catch (err) {
     showError($("rateError"), err.message);
   } finally {
-    for (const b of $("starButtons").children) b.disabled = false;
+    for (const b of $("faceButtons").children) b.disabled = false;
   }
 }
 
-for (let n = 1; n <= 5; n++) {
+// Shown right to left: Loved it on the right, Not good on the left.
+for (const f of [...FACES].reverse()) {
   const b = document.createElement("button");
   b.type = "button";
-  b.setAttribute("aria-label", n + (n === 1 ? " star" : " stars"));
-  b.innerHTML = STAR;
-  b.addEventListener("click", () => pick(n));
-  $("starButtons").appendChild(b);
+  b.className = "face";
+  b.setAttribute("aria-label", f.label);
+  b.innerHTML = faceSvg(f, 84) + '<span></span>';
+  b.querySelector("span").textContent = f.label;
+  b.addEventListener("click", () => pick(f.rating));
+  $("faceButtons").appendChild(b);
 }
 
 $("feedbackForm").addEventListener("submit", async (e) => {
@@ -148,8 +227,10 @@ $("feedbackForm").addEventListener("submit", async (e) => {
   showError($("formError"), "");
   $("sendBtn").disabled = true;
   try {
-    const sent = await api("feedback", { token: session.token, comment: $("comment").value, name: $("name").value, phone: $("phone").value });
-    $("textedNote").hidden = !sent.texted;
+    const phone = $("phone").value;
+    const sent = await api("feedback", { token: session.token, comment: $("comment").value, name: $("name").value, phone, deals: $("dealsLow").checked });
+    // Texted: just say so. Left a number but no text went out: show the code. No number: offer the text step.
+    drawCouponArea("unhappyDone", sent.texted ? "texted" : phone.replace(/\D/g, "").length >= 10 ? "code" : "step");
     show("unhappyDone");
   } catch (err) {
     showError($("formError"), err.message);
@@ -168,26 +249,10 @@ for (const a of document.querySelectorAll(".googleLink")) {
   });
 }
 
-$("textForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const msg = $("textMsg");
-  $("textBtn").disabled = true;
-  try {
-    await api("textme", { token: session.token, phone: $("textPhone").value });
-    msg.className = "msg ok";
-    msg.textContent = "Sent! On your next visit, open the link in the text and show it at the register.";
-    $("textPhone").disabled = true; // one text per coupon: leave the button off
-  } catch (err) {
-    msg.className = "msg bad";
-    msg.textContent = err.message;
-    $("textBtn").disabled = false;
-  }
-  msg.hidden = false;
-});
-
 $("skipBtn").addEventListener("click", () => {
   $("unhappyTitle").textContent = "Thank you for telling us.";
   $("unhappyText").textContent = "We read every rating and use it to get better.";
+  drawCouponArea("unhappyDone", "step");
   show("unhappyDone");
 });
 
@@ -196,6 +261,8 @@ api("store?s=" + encodeURIComponent(storeKey)).then((store) => {
   $("storeCity").textContent = store.city;
   for (const a of document.querySelectorAll(".googleLink")) a.href = store.googleReviewUrl;
   smsEnabled = Boolean(store.smsEnabled);
+  dealsText = store.dealsConsentText || "";
+  if (dealsText) for (const el of document.querySelectorAll(".dealsText")) el.textContent = dealsText;
   $("phoneNote").hidden = !smsEnabled;
 }).catch((err) => showError($("rateError"), err.message));
 </script>
