@@ -34,6 +34,9 @@
   .card .btn { min-height: 46px; width: auto; align-self: flex-start; font-size: 15px; }
   .card a { color: var(--navy); font-weight: 700; }
   #signedIn[hidden] { display: none; }
+  .dlRow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-top: 12px; }
+  .dlRow h2 { margin: 0; }
+  .btn.dl { width: auto; min-height: 44px; padding: 8px 16px; font-size: 15px; }
 </style>
 </head>
 <body>
@@ -71,7 +74,11 @@
     <h2>By day</h2>
     <div class="card scroll"><table><thead><tr><th>Day</th><th class="n">Ratings</th><th class="n">Average</th><th class="n">Loved it</th></tr></thead><tbody id="daily"></tbody></table></div>
 
-    <h2>Resolved complaints</h2>
+    <div class="dlRow">
+      <h2>Resolved complaints</h2>
+      <button class="btn alt dl" type="button" id="downloadLow">Download low ratings (all time)</button>
+    </div>
+    <p class="msg bad" id="dlMsg" role="alert" hidden></p>
     <div class="cards" id="resolved"></div>
     <p class="small muted">"Google taps" counts guests who tapped a Google review link. It cannot show whether they posted a review. Counting started when this page was added.</p>
 
@@ -190,6 +197,31 @@ function render(d) {
   confirmArmed = false;
   $("signedIn").hidden = false;
 }
+
+// Download every low rating since launch as a spreadsheet file (CSV opens in Excel and Google Sheets).
+$("downloadLow").addEventListener("click", async () => {
+  const btn = $("downloadLow"), msg = $("dlMsg");
+  btn.disabled = true; msg.hidden = true;
+  try {
+    const { rows } = await post("export-low", { password: $("password").value, store: new URLSearchParams(location.search).get("s") || "lehi" });
+    const cols = [["date", "Date"], ["face", "Rating"], ["name", "Name"], ["phone", "Phone"], ["comment", "What went wrong"],
+      ["status", "Status"], ["followedUp", "Sent to owner after 24 hours"], ["resolvedAt", "Resolved"], ["resolvedBy", "Resolved by"], ["note", "What we did"]];
+    // Quote every cell; a leading = + - @ is prefixed so spreadsheets never treat a guest's comment as a formula.
+    const cell = (v) => { let t = String(v ?? ""); if (/^[=+\-@]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
+    const csv = [cols.map((c) => cell(c[1])).join(","), ...rows.map((r) => cols.map((c) => cell(r[c[0]])).join(","))].join("\r\n");
+    const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "Chubbys Express Lehi low ratings " + new Date().toISOString().slice(0, 10) + ".csv";
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    if (!rows.length) { msg.className = "msg ok"; msg.textContent = "No low ratings yet. The file only has headings."; msg.hidden = false; }
+  } catch (e) {
+    msg.className = "msg bad"; msg.textContent = e.message; msg.hidden = false;
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 // Two taps to delete: the first asks "Tap again", the second deletes.
 let confirmArmed = false;

@@ -689,6 +689,34 @@ async function handleResults(context, body) {
   });
 }
 
+// ---- Manager: every low rating since launch, for the download button ----
+async function handleExportLow(context, body) {
+  const { env, request } = context;
+  const denied = await checkManager(env, request, body.password);
+  if (denied) return denied;
+  const storeKey = clean(body.store, 40) || "lehi";
+  if (!STORES[storeKey]) return json({ error: "Unknown store." }, 400);
+  const { results } = await env.DB.prepare(
+    `SELECT created_at, rating, name, phone, comment, status, resolved_at, resolved_by, resolved_note, followup_at
+     FROM responses WHERE store = ? AND is_test = 0 AND rating < ? ORDER BY created_at DESC LIMIT 20000`
+  ).bind(storeKey, HAPPY_FROM).all();
+  const face = { 3: "It was OK", 1: "Not good" };
+  return json({
+    rows: results.map((r) => ({
+      date: when(r.created_at),
+      face: face[r.rating] || r.rating + " stars (old)",
+      name: r.name || "",
+      phone: r.phone || "",
+      comment: r.comment || "",
+      status: r.status === "resolved" ? "Resolved" : r.status === "open" ? "Open" : "No message left",
+      followedUp: r.followup_at ? "Yes" : "",
+      resolvedAt: r.resolved_at ? when(r.resolved_at) : "",
+      resolvedBy: r.resolved_by || "",
+      note: r.resolved_note || "",
+    })),
+  });
+}
+
 // ---- Manager: delete everything made from the test link ----
 async function handleDeleteTests(context, body) {
   const { env, request } = context;
@@ -756,6 +784,7 @@ export async function onRequest(context) {
     if (route === "redeem-link") return await handleRedeemLink(context, body);
     if (route === "results") return await handleResults(context, body);
     if (route === "delete-tests") return await handleDeleteTests(context, body);
+    if (route === "export-low") return await handleExportLow(context, body);
     if (route === "training") {
       const denied = await checkManager(env, request, body.password);
       if (denied) return denied;
