@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Manager training | Chubby's</title>
+<link rel="icon" type="image/png" href="assets/express-logo.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Rethink+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+<style>
+  main, .bar .in { max-width: 760px; }
+  #content[hidden] { display: none; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; }
+  .toc a { font-size: 14px; font-weight: 600; color: var(--navy); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; text-decoration: none; }
+  .tsec { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 12px; }
+  .tsec h2 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 22px; }
+  .tsec h3 { margin: 6px 0 0; font-size: 16px; }
+  .tsec ul, .tsec ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; line-height: 1.45; }
+  .tsec p { margin: 0; line-height: 1.45; }
+  .tsec a { color: var(--navy); font-weight: 600; }
+  .warn { background: #fff3c4; border: 1px solid #e0b100; border-radius: 8px; padding: 10px 12px; color: #4a3700; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+  .row .field { flex: 1 1 200px; }
+  @media print { .bar, #login, .toc, .noprint { display: none !important; } .tsec { break-inside: avoid; border: none; padding: 0 0 12px; } }
+</style>
+</head>
+<body>
+<header class="bar"><div class="in">
+  <img src="assets/express-logo.png" alt="Chubby's Express logo">
+  <div><div class="brand">Manager training</div><div class="sub">Guest feedback · Chubby's Express Lehi</div></div>
+</div></header>
+<main>
+  <form class="screen" id="login" novalidate>
+    <h1>Managers only</h1>
+    <p class="muted">Use the same manager password as the results page.</p>
+    <div class="row">
+      <div class="field"><label for="password">Manager password</label><input id="password" type="password" autocomplete="current-password"></div>
+      <div class="field"><button class="btn" type="submit" id="go">Open training</button></div>
+    </div>
+    <p class="msg bad" id="error" role="alert" hidden></p>
+  </form>
+
+  <div class="screen" id="content" hidden>
+    <nav class="toc" aria-label="Sections">
+      <a href="#t-overview">How it works</a><a href="#t-testing">Testing</a><a href="#t-low">Low ratings</a>
+      <a href="#t-coupons">Coupons</a><a href="#t-results">Results page</a><a href="#t-rules">Rules</a>
+    </nav>
+    <div id="body" class="screen"></div>
+    <p class="small muted noprint">Tip: use your browser's Print to keep a paper copy in the manager binder.</p>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+try { $("password").value = sessionStorage.getItem("mgrPw") || ""; } catch {}
+async function openTraining() {
+  const err = $("error"); err.hidden = true; $("go").disabled = true;
+  try {
+    const res = await fetch("/api/training", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: $("password").value }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Something went wrong. Try again.");
+    try { sessionStorage.setItem("mgrPw", $("password").value); } catch {}
+    $("body").innerHTML = data.html;  // content comes from our own server, never from guests
+    $("login").hidden = true;
+    $("content").hidden = false;
+  } catch (e) {
+    err.textContent = e.message; err.hidden = false;
+  } finally {
+    $("go").disabled = false;
+  }
+}
+$("login").addEventListener("submit", (e) => { e.preventDefault(); openTraining(); });
+if ($("password").value) openTraining();
+</script>
+</body>
+</html>

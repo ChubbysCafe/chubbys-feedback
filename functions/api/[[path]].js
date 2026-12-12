@@ -1,3 +1,4 @@
+import { TRAINING_HTML } from "../_lib/training.js";
 // Chubby's guest feedback: everything the pages talk to lives in this one file.
 // Cloudflare runs it for any address that starts with /api/.
 //
@@ -755,6 +756,11 @@ export async function onRequest(context) {
     if (route === "redeem-link") return await handleRedeemLink(context, body);
     if (route === "results") return await handleResults(context, body);
     if (route === "delete-tests") return await handleDeleteTests(context, body);
+    if (route === "training") {
+      const denied = await checkManager(env, request, body.password);
+      if (denied) return denied;
+      return json({ html: TRAINING_HTML });
+    }
     return json({ error: "Not found." }, 404);
   } catch (err) {
     console.log("Error:", err && err.stack ? err.stack : err);
