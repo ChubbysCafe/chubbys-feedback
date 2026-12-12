@@ -261,17 +261,22 @@ async function textCoupon(env, request, origin, r, phoneRaw) {
   const phone = normalizePhone(phoneRaw);
   if (!phone) return { error: "Enter a 10-digit US mobile number." };
   const now = Date.now();
-  const coupon = await env.DB.prepare(
-    "SELECT * FROM coupons WHERE device = ? AND redeemed_at IS NULL AND expires_at > ? ORDER BY issued_at DESC LIMIT 1"
-  ).bind(r.device, now).first();
+  // Tests text the coupon made for that test rating; real guests get their device's newest unused coupon.
+  const coupon = r.is_test
+    ? await env.DB.prepare("SELECT * FROM coupons WHERE response_id = ? AND redeemed_at IS NULL LIMIT 1").bind(r.id).first()
+    : await env.DB.prepare(
+      "SELECT * FROM coupons WHERE device = ? AND is_test = 0 AND redeemed_at IS NULL AND expires_at > ? ORDER BY issued_at DESC LIMIT 1"
+    ).bind(r.device, now).first();
   if (!coupon) return { error: "There is no unused coupon to send." };
   if (coupon.sms_sent_at) return { ok: true, already: true };
 
-  // One texted coupon per phone number per week.
-  const other = await env.DB.prepare(
-    "SELECT code FROM coupons WHERE sms_phone = ? AND sms_sent_at > ? AND code != ? LIMIT 1"
-  ).bind(phone, now - COUPON_COOLDOWN_DAYS * DAY, coupon.code).first();
-  if (other) return { error: "We already texted a coupon to this number this week." };
+  // One texted coupon per phone number per week (test texts don't count, and tests skip the limit).
+  if (!r.is_test) {
+    const other = await env.DB.prepare(
+      "SELECT code FROM coupons WHERE sms_phone = ? AND sms_sent_at > ? AND code != ? AND is_test = 0 LIMIT 1"
+    ).bind(phone, now - COUPON_COOLDOWN_DAYS * DAY, coupon.code).first();
+    if (other) return { error: "We already texted a coupon to this number this week." };
+  }
 
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
   const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM sms_log WHERE ip = ? AND at > ?").bind(ip, now - 60 * 60 * 1000).first();
@@ -368,7 +373,8 @@ async function handleRating(context, body, origin) {
   // One coupon per phone per week: a repeat visit inside that window gets the same
   // coupon back if it is still unused, and no new one if it was already used.
   let coupon = null;
-  const recent = await env.DB.prepare(
+  // Tests always get a fresh coupon, so every test run can be texted.
+  const recent = isTest ? null : await env.DB.prepare(
     "SELECT code, expires_at, redeemed_at FROM coupons WHERE device = ? AND issued_at > ? AND is_test = ? ORDER BY issued_at DESC LIMIT 1"
   ).bind(device, now - COUPON_COOLDOWN_DAYS * DAY, isTest).first();
   if (recent) {
