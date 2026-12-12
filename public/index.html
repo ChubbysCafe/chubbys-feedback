@@ -210,7 +210,8 @@ async function pick(rating) {
   }
 }
 
-for (const f of FACES) {
+// Shown right to left: Loved it on the right, Not good on the left.
+for (const f of [...FACES].reverse()) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "face";
