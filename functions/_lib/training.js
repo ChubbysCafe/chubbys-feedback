@@ -59,6 +59,11 @@ export const TRAINING_HTML = `
     <li>Open the <a href="/staff" target="_blank" rel="noopener">staff page</a>, enter the staff PIN and the guest's code, and tap <b>Check code</b>.</li>
     <li><b>Valid</b>: give the cookie (it's marked used automatically). <b>Already used</b>, <b>Expired</b> or <b>Unknown</b>: don't give it.</li>
   </ol>
+  <h3>Guest has an offer on file (no text)</h3>
+  <ol>
+    <li>On the <a href="/staff" target="_blank" rel="noopener">staff page</a>, enter the staff PIN and open <b>Offers on file</b>.</li>
+    <li>Search the guest's name or the last 4 digits of their phone, give the item shown, and tap <b>Redeem</b> twice.</li>
+  </ol>
   <h3>Every time</h3>
   <ul>
     <li>The coupon screen shows what to give. Survey coupons are one cookie, <b>Chocolate Chip or Monster</b>, guest's choice.</li>
@@ -72,9 +77,12 @@ export const TRAINING_HTML = `
   <ul>
     <li><a href="/results" target="_blank" rel="noopener">feedback.chubbyscafe.com/results</a>, with the manager password. It shows guest names and phone numbers, so keep the password to managers.</li>
     <li><b>Summary</b>: how many guests rated, and how many tapped Loved it. <b>Google taps</b> counts taps on the Google button, not reviews actually posted.</li>
-    <li><b>Open complaints</b>: anything not resolved yet, oldest first. Work this list to zero.</li>
-    <li><b>Coupons</b>: issued, redeemed, unused and expired.</li>
+    <li><b>Open complaints</b>: anything not resolved yet, oldest first. Work this list to zero. Complaints logged by a manager are tagged <b>Phone call</b> or <b>In person</b>. Use <b>+ Log a complaint</b> to add one.</li>
+    <li><b>Offers on file</b>: free items waiting for a guest's next visit, with the full phone number and why the offer was given. You can redeem them here too.</li>
+    <li><b>Coupons</b>: survey coupons issued, redeemed, unused and expired, plus how many make-it-right coupons were sent and redeemed.</li>
     <li><b>Deals text list</b>: guests who checked the deals box. Anyone marked <b>Opted out (STOP)</b> must not get deals texts.</li>
+    <li><b>Resolved complaints</b>: who resolved each one, when, and what they did, including any coupon or offer. Tap <b>Download low ratings (all time)</b> for a spreadsheet of every It was OK and Not good rating and logged complaint since launch.</li>
+    <li><b>Test data</b> (bottom of the page): how many tests there are, with the <b>Delete test data</b> button.</li>
   </ul>
   <p>Ten wrong password or PIN tries locks the page for 15 minutes.</p>
 </section>
