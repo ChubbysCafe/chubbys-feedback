@@ -29,6 +29,8 @@ const HAPPY_FROM = 4;                 // the love face (5) is "happy"; neutral (
 const OFFER = "Free cookie on your next visit";
 const COUPON_DAYS = 30;               // coupon is valid this many days
 const COUPON_COOLDOWN_DAYS = 7;       // one coupon per phone per this many days
+// Make-it-right coupons managers can text from the results page (plus "Other", typed in).
+const MAKE_RIGHT_ITEMS = ["Free cookie", "Free side dish", "Free soda", "Free dessert", "Free scone"];
 const FOLLOWUP_HOURS = 24;            // unresolved complaints are re-sent after this long
 const TEXTS_PER_NETWORK_PER_HOUR = 30; // stops someone using the survey to spam texts
 const REDEEM_SCREEN_MINUTES = 5;      // how long the green "redeemed" screen stays valid to show
@@ -107,6 +109,13 @@ async function ensureSchema(db) {
     "ALTER TABLE coupons ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE sms_deals ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE sms_consent_log ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0",
+    // Complaint log: complaints managers type in (phone call or in person) and make-it-right coupons.
+    "ALTER TABLE responses ADD COLUMN source TEXT",       // NULL = survey; 'phone' or 'in_person' = logged by a manager
+    "ALTER TABLE responses ADD COLUMN logged_by TEXT",
+    "ALTER TABLE coupons ADD COLUMN kind TEXT",           // NULL = survey cookie; 'make_right' = sent by a manager
+    "ALTER TABLE coupons ADD COLUMN offer TEXT",          // what it's for; NULL = the survey cookie
+    "ALTER TABLE coupons ADD COLUMN sent_by TEXT",
+    "ALTER TABLE coupons ADD COLUMN consent INTEGER",
   ];
   for (const sql of ADDED_LATER) {
     try {
@@ -264,9 +273,9 @@ async function textCoupon(env, request, origin, r, phoneRaw) {
   const now = Date.now();
   // Tests text the coupon made for that test rating; real guests get their device's newest unused coupon.
   const coupon = r.is_test
-    ? await env.DB.prepare("SELECT * FROM coupons WHERE response_id = ? AND redeemed_at IS NULL LIMIT 1").bind(r.id).first()
+    ? await env.DB.prepare("SELECT * FROM coupons WHERE response_id = ? AND kind IS NULL AND redeemed_at IS NULL LIMIT 1").bind(r.id).first()
     : await env.DB.prepare(
-      "SELECT * FROM coupons WHERE device = ? AND is_test = 0 AND redeemed_at IS NULL AND expires_at > ? ORDER BY issued_at DESC LIMIT 1"
+      "SELECT * FROM coupons WHERE device = ? AND is_test = 0 AND kind IS NULL AND redeemed_at IS NULL AND expires_at > ? ORDER BY issued_at DESC LIMIT 1"
     ).bind(r.device, now).first();
   if (!coupon) return { error: "There is no unused coupon to send." };
   if (coupon.sms_sent_at) return { ok: true, already: true };
@@ -274,7 +283,7 @@ async function textCoupon(env, request, origin, r, phoneRaw) {
   // One texted coupon per phone number per week (test texts don't count, and tests skip the limit).
   if (!r.is_test) {
     const other = await env.DB.prepare(
-      "SELECT code FROM coupons WHERE sms_phone = ? AND sms_sent_at > ? AND code != ? AND is_test = 0 LIMIT 1"
+      "SELECT code FROM coupons WHERE sms_phone = ? AND sms_sent_at > ? AND code != ? AND is_test = 0 AND kind IS NULL LIMIT 1"
     ).bind(phone, now - COUPON_COOLDOWN_DAYS * DAY, coupon.code).first();
     if (other) return { error: "We already texted a coupon to this number this week." };
   }
@@ -311,6 +320,12 @@ async function textCoupon(env, request, origin, r, phoneRaw) {
   return { ok: true };
 }
 
+const couponOffer = (c) => c.offer || OFFER.replace(" on your next visit", "");
+const couponRing = (c) => c.kind === "make_right"
+  ? "Ring it with the Make It Right button in Genius."
+  : "Ring it with the Review Free Cookie button.";
+const channelLabel = (source) => (source === "phone" ? "📞 Phone call" : source === "in_person" ? "🗣️ In person" : "");
+
 const when = (ms) =>
   new Date(ms).toLocaleString("en-US", { timeZone: "America/Denver", dateStyle: "medium", timeStyle: "short" });
 // Ratings come from three faces: 5 = love, 3 = neutral, 1 = sad (2 and 4 are from the old 5-star version).
@@ -320,7 +335,7 @@ function complaintText(heading, r, origin) {
   const store = STORES[r.store] || { name: r.store, city: "" };
   return [
     `*${heading}*`,
-    `${store.name} (${store.city})  ${stars(r.rating)}  ${when(r.created_at)}`,
+    `${store.name} (${store.city})  ${r.source ? channelLabel(r.source) : stars(r.rating)}  ${when(r.created_at)}`,
     `*What went wrong:* ${r.comment || "(left blank)"}`,
     `*Guest:* ${r.name || "(no name)"}   *Phone:* ${r.phone || "(no phone)"}`,
     `Mark resolved: ${origin}/resolve?t=${r.token}`,
@@ -525,7 +540,7 @@ function couponView(c) {
   const now = Date.now();
   if (!c) return { state: "unknown", message: "We could not find this coupon. Check that you opened the full link from your text." };
   const store = STORES[c.store] || { name: "Chubby's", city: "" };
-  const base = { storeName: store.name, storeCity: store.city, offer: OFFER.replace(" on your next visit", "") };
+  const base = { storeName: store.name, storeCity: store.city, offer: couponOffer(c), ring: couponRing(c) };
   if (c.redeemed_at) {
     const secondsLeft = Math.round((c.redeemed_at + REDEEM_SCREEN_MINUTES * 60000 - now) / 1000);
     return secondsLeft > 0
@@ -562,7 +577,7 @@ async function handleRedeem(context, body) {
   if (c.expires_at < now) return json({ result: "expired", message: `Expired on ${when(c.expires_at)}.` });
   const done = await env.DB.prepare("UPDATE coupons SET redeemed_at = ?, redeemed_via = 'staff' WHERE code = ? AND redeemed_at IS NULL").bind(now, code).run();
   if (!done.meta.changes) return json({ result: "used", message: "Already used a moment ago." });
-  return json({ result: "valid", message: `Valid. ${OFFER.replace(" on your next visit", "")}. Now marked as used.` });
+  return json({ result: "valid", message: `Valid: ${couponOffer(c)}. ${couponRing(c)} Now marked as used.` });
 }
 
 // ---- Staff: mark a complaint resolved ----
@@ -614,16 +629,16 @@ async function handleResults(context, body) {
   const since = now - days * DAY;
   const db = env.DB;
 
-  const [ratings, open, resolved, coupons, deals, tests] = await db.batch([
-    db.prepare("SELECT rating, created_at, google_clicked_at FROM responses WHERE store = ? AND is_test = 0 AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
-    db.prepare("SELECT token, rating, comment, name, phone, created_at, alerted_at, followup_at FROM responses WHERE store = ? AND is_test = 0 AND status = 'open' ORDER BY alerted_at").bind(storeKey),
-    db.prepare("SELECT rating, comment, name, phone, created_at, resolved_at, resolved_by, resolved_note FROM responses WHERE store = ? AND is_test = 0 AND status = 'resolved' AND resolved_at > ? ORDER BY resolved_at DESC LIMIT 100").bind(storeKey, since),
+  const [ratings, open, resolved, coupons, deals, tests, makeRight] = await db.batch([
+    db.prepare("SELECT rating, created_at, google_clicked_at FROM responses WHERE store = ? AND is_test = 0 AND source IS NULL AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
+    db.prepare("SELECT id, token, rating, comment, name, phone, created_at, alerted_at, followup_at, source, logged_by FROM responses WHERE store = ? AND is_test = 0 AND status = 'open' ORDER BY alerted_at").bind(storeKey),
+    db.prepare("SELECT id, token, rating, comment, name, phone, created_at, resolved_at, resolved_by, resolved_note, source, logged_by FROM responses WHERE store = ? AND is_test = 0 AND status = 'resolved' AND resolved_at > ? ORDER BY resolved_at DESC LIMIT 100").bind(storeKey, since),
     db.prepare(
       `SELECT COUNT(*) AS issued,
               SUM(CASE WHEN redeemed_at IS NOT NULL THEN 1 ELSE 0 END) AS redeemed,
               SUM(CASE WHEN redeemed_at IS NULL AND expires_at < ?1 THEN 1 ELSE 0 END) AS expired,
               SUM(CASE WHEN redeemed_at IS NULL AND expires_at >= ?1 THEN 1 ELSE 0 END) AS unused
-       FROM coupons WHERE store = ?2 AND is_test = 0 AND issued_at > ?3`
+       FROM coupons WHERE store = ?2 AND is_test = 0 AND kind IS NULL AND issued_at > ?3`
     ).bind(now, storeKey, since),
     db.prepare("SELECT phone, status, opted_in_at, opted_out_at, source FROM sms_deals WHERE store = ? AND is_test = 0 ORDER BY opted_in_at DESC LIMIT 1000").bind(storeKey),
     db.prepare(
@@ -631,7 +646,21 @@ async function handleResults(context, body) {
               (SELECT COUNT(*) FROM coupons WHERE is_test = 1) AS coupons,
               (SELECT COUNT(*) FROM sms_deals WHERE is_test = 1) AS deals`
     ),
+    db.prepare(
+      "SELECT response_id, offer, sent_by, issued_at, redeemed_at, expires_at, sms_sent_at, code FROM coupons WHERE store = ? AND kind = 'make_right' AND issued_at > ? ORDER BY issued_at"
+    ).bind(storeKey, now - 400 * DAY),
   ]);
+  // Make-it-right coupons, grouped by complaint for the cards, and counted for the period.
+  const mrByResponse = new Map();
+  for (const m of makeRight.results) {
+    const list = mrByResponse.get(m.response_id) || [];
+    list.push({
+      offer: m.offer, by: m.sent_by, sentAt: when(m.issued_at), texted: Boolean(m.sms_sent_at), code: m.code,
+      state: m.redeemed_at ? "Redeemed " + when(m.redeemed_at) : m.expires_at < now ? "Expired" : "Not used yet",
+    });
+    mrByResponse.set(m.response_id, list);
+  }
+  const mrPeriod = makeRight.results.filter((m) => m.issued_at > since);
 
   const rows = ratings.results;
   const byStar = [0, 0, 0, 0, 0];
@@ -665,15 +694,22 @@ async function handleResults(context, body) {
     })),
     open: open.results.map((r) => ({
       token: r.token, rating: r.rating, comment: r.comment, name: r.name, phone: r.phone,
+      channel: r.source || null, loggedBy: r.logged_by || null, makeRight: mrByResponse.get(r.id) || [],
       receivedAt: when(r.created_at), hoursOpen: Math.floor((now - (r.alerted_at || r.created_at)) / 3600000),
       followedUp: Boolean(r.followup_at),
     })),
     resolved: resolved.results.map((r) => ({
-      rating: r.rating, comment: r.comment, name: r.name, phone: r.phone,
+      token: r.token, rating: r.rating, comment: r.comment, name: r.name, phone: r.phone,
+      channel: r.source || null, loggedBy: r.logged_by || null, makeRight: mrByResponse.get(r.id) || [],
       receivedAt: when(r.created_at), resolvedAt: when(r.resolved_at), resolvedBy: r.resolved_by, note: r.resolved_note,
     })),
     coupons: { issued: c.issued || 0, redeemed: c.redeemed || 0, expired: c.expired || 0, unused: c.unused || 0 },
     tests: tests.results[0] || { ratings: 0, coupons: 0, deals: 0 },
+    makeRight: {
+      sent: mrPeriod.length,
+      redeemed: mrPeriod.filter((m) => m.redeemed_at).length,
+      items: MAKE_RIGHT_ITEMS,
+    },
     deals: {
       subscribed: deals.results.filter((d) => d.status === "subscribed").length,
       optedOut: deals.results.filter((d) => d.status === "opted_out").length,
@@ -697,14 +733,18 @@ async function handleExportLow(context, body) {
   const storeKey = clean(body.store, 40) || "lehi";
   if (!STORES[storeKey]) return json({ error: "Unknown store." }, 400);
   const { results } = await env.DB.prepare(
-    `SELECT created_at, rating, name, phone, comment, status, resolved_at, resolved_by, resolved_note, followup_at
+    `SELECT created_at, rating, name, phone, comment, status, resolved_at, resolved_by, resolved_note, followup_at, source, logged_by,
+            (SELECT group_concat(offer || ' (' || CASE WHEN redeemed_at IS NOT NULL THEN 'redeemed' ELSE 'not used' END || ')', '; ')
+               FROM coupons WHERE response_id = responses.id AND kind = 'make_right') AS make_right
      FROM responses WHERE store = ? AND is_test = 0 AND rating < ? ORDER BY created_at DESC LIMIT 20000`
   ).bind(storeKey, HAPPY_FROM).all();
   const face = { 3: "It was OK", 1: "Not good" };
   return json({
     rows: results.map((r) => ({
       date: when(r.created_at),
-      face: face[r.rating] || r.rating + " stars (old)",
+      face: r.source ? channelLabel(r.source).replace(/^\S+ /, "") : face[r.rating] || r.rating + " stars (old)",
+      loggedBy: r.logged_by || "",
+      coupons: r.make_right || "",
       name: r.name || "",
       phone: r.phone || "",
       comment: r.comment || "",
@@ -715,6 +755,117 @@ async function handleExportLow(context, body) {
       note: r.resolved_note || "",
     })),
   });
+}
+
+// ---- Manager: make-it-right coupons ----
+function pickItem(body) {
+  const item = clean(body.item, 40);
+  if (item === "Other") {
+    const other = clean(body.other, 40);
+    return other ? { offer: other } : { error: "Type what the coupon is for." };
+  }
+  if (!MAKE_RIGHT_ITEMS.includes(item)) return { error: "Pick what the coupon is for." };
+  return { offer: item };
+}
+
+// Makes the coupon, then texts the guest a one-tap link. If the text can't go out,
+// the coupon is still made and the code is returned so the manager can give it to the guest.
+async function sendMakeRight(env, origin, { r, phone, offer, by, consent }) {
+  const now = Date.now();
+  const expiresAt = now + COUPON_DAYS * DAY;
+  const linkToken = randomString(14, "abcdefghijklmnopqrstuvwxyz0123456789");
+  let code = null;
+  for (let attempt = 0; attempt < 5 && !code; attempt++) {
+    const c = newCouponCode();
+    try {
+      await env.DB.prepare(
+        `INSERT INTO coupons (code, response_id, store, device, issued_at, expires_at, kind, offer, sent_by, consent, redeem_token)
+         VALUES (?, ?, ?, NULL, ?, ?, 'make_right', ?, ?, ?, ?)`
+      ).bind(c, r.id, r.store, now, expiresAt, offer, by, consent ? 1 : 0, linkToken).run();
+      code = c;
+    } catch {}
+  }
+  if (!code) return { error: "Could not make the coupon. Try again." };
+  const expires = when(expiresAt);
+  if (!smsOn(env)) return { texted: false, code, offer, expires, reason: "Texting is not switched on." };
+  const store = STORES[r.store] || { name: "Chubby's", city: "" };
+  const until = new Date(expiresAt).toLocaleDateString("en-US", { timeZone: "America/Denver", month: "short", day: "numeric" });
+  const sent = await sendSms(env, phone,
+    `${placeName(store)}: Sorry we missed the mark. Here's a ${offer.toLowerCase()} on us: ${origin}/r?c=${linkToken} Exp ${until}. Reply STOP to opt out.`);
+  if (!sent) return { texted: false, code, offer, expires, reason: "The text didn't go through. The guest may have replied STOP." };
+  await env.DB.prepare("UPDATE coupons SET sms_phone = ?, sms_sent_at = ? WHERE code = ?").bind(phone, now, code).run();
+  return { texted: true, code, offer, expires };
+}
+
+// Log a complaint that came in by phone or in person.
+async function handleLogComplaint(context, body, origin) {
+  const { env, request } = context;
+  const denied = await checkManager(env, request, body.password);
+  if (denied) return denied;
+  const storeKey = clean(body.store, 40) || "lehi";
+  if (!STORES[storeKey]) return json({ error: "Unknown store." }, 400);
+  const source = body.channel === "in_person" ? "in_person" : body.channel === "phone" ? "phone" : null;
+  if (!source) return json({ error: "Pick how the guest told us: phone call or in person." }, 400);
+  const comment = clean(body.comment, 2000);
+  if (!comment) return json({ error: "Describe what happened." }, 400);
+  const by = clean(body.by, 60);
+  if (!by) return json({ error: "Type your name." }, 400);
+  const name = clean(body.name, 80);
+  const phoneRaw = clean(body.phone, 30);
+  const action = ["coupon", "resolve", "open"].includes(body.action) ? body.action : null;
+  if (!action) return json({ error: "Pick what to do: text a coupon, mark resolved, or save as open." }, 400);
+
+  let item = null, phone = null;
+  if (action === "coupon") {
+    item = pickItem(body);
+    if (item.error) return json({ error: item.error }, 400);
+    phone = normalizePhone(phoneRaw);
+    if (!phone) return json({ error: "Enter the guest's 10-digit mobile number to text the coupon." }, 400);
+    if (body.consent !== true) return json({ error: "Check the box once the guest agrees to get the text." }, 400);
+  }
+
+  const now = Date.now();
+  const status = action === "open" ? "open" : "resolved";
+  const note = clean(body.note, 1000);
+  const r = await env.DB.prepare(
+    `INSERT INTO responses (token, store, rating, device, created_at, status, comment, name, phone, alerted_at, source, logged_by,
+                            resolved_at, resolved_by, resolved_note, is_test)
+     VALUES (?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0) RETURNING *`
+  ).bind(newToken(), storeKey, now, status, comment, name, phoneRaw, now, source, by,
+    status === "resolved" ? now : null, status === "resolved" ? by : null, status === "resolved" ? note : null).first();
+
+  if (action !== "coupon") return json({ ok: true, status });
+  const sent = await sendMakeRight(env, origin, { r, phone, offer: item.offer, by, consent: true });
+  if (sent.error) return json({ error: sent.error }, 500);
+  const record = (sent.texted ? `Texted coupon: ${sent.offer}` : `Coupon ${sent.code}: ${sent.offer} (not texted)`) + (note ? ". " + note : "");
+  await env.DB.prepare("UPDATE responses SET resolved_note = ? WHERE id = ?").bind(record, r.id).run();
+  return json({ ok: true, status, coupon: sent });
+}
+
+// Text a make-it-right coupon to a guest from a complaint card (survey or logged).
+async function handleSendCoupon(context, body, origin) {
+  const { env, request } = context;
+  const denied = await checkManager(env, request, body.password);
+  if (denied) return denied;
+  const r = await env.DB.prepare("SELECT * FROM responses WHERE token = ?").bind(clean(body.token, 64)).first();
+  if (!r || r.status === "none") return json({ error: "Complaint not found." }, 404);
+  const item = pickItem(body);
+  if (item.error) return json({ error: item.error }, 400);
+  const by = clean(body.by, 60);
+  if (!by) return json({ error: "Type your name." }, 400);
+  const phone = normalizePhone(r.phone);
+  if (!phone) return json({ error: "This guest didn't leave a mobile number." }, 400);
+  // Survey guests left their number to be contacted; for logged complaints, confirm the guest agreed.
+  if (r.source && body.consent !== true) return json({ error: "Check the box once the guest agrees to get the text." }, 400);
+
+  const sent = await sendMakeRight(env, origin, { r, phone, offer: item.offer, by, consent: body.consent === true });
+  if (sent.error) return json({ error: sent.error }, 500);
+  if (r.status === "open") {
+    await env.DB.prepare(
+      "UPDATE responses SET status = 'resolved', resolved_at = ?, resolved_by = ?, resolved_note = ? WHERE id = ?"
+    ).bind(Date.now(), by, sent.texted ? `Texted coupon: ${sent.offer}` : `Coupon ${sent.code}: ${sent.offer} (not texted)`, r.id).run();
+  }
+  return json({ ok: true, coupon: sent });
 }
 
 // ---- Manager: delete everything made from the test link ----
@@ -785,6 +936,8 @@ export async function onRequest(context) {
     if (route === "results") return await handleResults(context, body);
     if (route === "delete-tests") return await handleDeleteTests(context, body);
     if (route === "export-low") return await handleExportLow(context, body);
+    if (route === "log-complaint") return await handleLogComplaint(context, body, origin);
+    if (route === "send-coupon") return await handleSendCoupon(context, body, origin);
     if (route === "training") {
       const denied = await checkManager(env, request, body.password);
       if (denied) return denied;
