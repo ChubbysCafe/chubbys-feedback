@@ -74,3 +74,8 @@ a.link { display: block; text-align: center; padding: 12px 0; }
 .couponStep label input[type=tel] { margin-top: 6px; }
 .couponStep .stepSkip { align-self: center; }
 .couponSlot:empty { display: none; }
+/* Test mode */
+.testBanner { background: #fff3c4; color: #5c4400; border-bottom: 2px solid #e0b100; text-align: center; font-size: 14px; font-weight: 600; padding: 8px 12px; }
+.testBox { border: 2px dashed #e0b100; background: #fffaf0; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.testBox .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.btn.danger { background: #fff; color: #b3261e; border: 2px solid #b3261e; width: auto; padding: 10px 16px; }

@@ -17,6 +17,7 @@
   <div><div class="brand" id="storeName">Chubby's</div><div class="sub" id="storeCity"></div></div>
 </div></header>
 
+<div class="testBanner" id="testBanner" hidden>TEST MODE: texts are real, but this won't count in the results and can be deleted.</div>
 <main>
   <!-- 1. Rating: three faces -->
   <section class="screen center" id="rate">
@@ -98,7 +99,10 @@ const FACES = [
 const faceSvg = (f, size) => `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">${f.svg}</svg>`;
 
 const $ = (id) => document.getElementById(id);
-const storeKey = new URLSearchParams(location.search).get("s") || "lehi";
+const params = new URLSearchParams(location.search);
+const storeKey = params.get("s") || "lehi";
+// Test link (?test=1): marked as a test, kept out of the results, deletable from the results page.
+const isTest = params.get("test") === "1";
 let session = null; // { token, happy, coupon, offer, rating, texted }
 let smsEnabled = false;
 let dealsText = "";
@@ -197,7 +201,7 @@ async function pick(rating) {
   showError($("rateError"), "");
   for (const b of $("faceButtons").children) b.disabled = true;
   try {
-    const data = await api("rating", { store: storeKey, rating });
+    const data = await api("rating", { store: storeKey, rating, test: isTest });
     session = { ...data, rating };
     drawFace($("faceDetails"), rating);
     drawFace($("faceHappy"), rating);
@@ -256,6 +260,7 @@ $("skipBtn").addEventListener("click", () => {
   show("unhappyDone");
 });
 
+$("testBanner").hidden = !isTest;
 api("store?s=" + encodeURIComponent(storeKey)).then((store) => {
   $("storeName").textContent = store.name;
   $("storeCity").textContent = store.city;
