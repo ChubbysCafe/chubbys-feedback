@@ -63,6 +63,11 @@
     <h2>Coupons</h2>
     <div class="tiles" id="coupons"></div>
 
+    <h2>Deals text list</h2>
+    <div class="tiles" id="dealsTiles"></div>
+    <div class="card scroll"><table><thead><tr><th>Phone</th><th>Status</th><th>Signed up</th><th>From</th></tr></thead><tbody id="dealsList"></tbody></table></div>
+    <p class="small muted">Guests who checked "Also text me deals" on the survey. Anyone who replies STOP is marked opted out and must not get deals texts.</p>
+
     <h2>By day</h2>
     <div class="card scroll"><table><thead><tr><th>Day</th><th class="n">Ratings</th><th class="n">Average</th><th class="n">4–5 stars</th></tr></thead><tbody id="daily"></tbody></table></div>
 
@@ -148,6 +153,14 @@ function render(d) {
   $("resolved").replaceChildren(...(d.resolved.length ? d.resolved.map((c) => complaintCard(c, false)) : [el("p", "muted", "None in this period.")]));
   const c = d.coupons;
   $("coupons").replaceChildren(tile(c.issued, "Issued"), tile(c.redeemed, "Redeemed"), tile(c.unused, "Not used yet"), tile(c.expired, "Expired unused"));
+  const dl = d.deals || { subscribed: 0, optedOut: 0, newInPeriod: 0, list: [] };
+  $("dealsTiles").replaceChildren(tile(dl.subscribed, "Signed up"), tile(dl.newInPeriod, "New this period"), tile(dl.optedOut, "Opted out (STOP)"));
+  $("dealsList").replaceChildren(...(dl.list.length ? dl.list.map((r) => {
+    const tr = el("tr");
+    const status = r.status === "subscribed" ? el("td", "", "Signed up") : el("td", "muted", "Opted out " + (r.optedOutAt || ""));
+    tr.append(el("td", "", r.phone), status, el("td", "", r.optedInAt), el("td", "", r.source));
+    return tr;
+  }) : [(() => { const tr = el("tr"); const td = el("td", "muted", "No one has signed up yet."); td.colSpan = 4; tr.append(td); return tr; })()]));
   $("daily").replaceChildren(...(d.daily.length ? d.daily.map((r) => {
     const tr = el("tr");
     tr.append(el("td", "", new Date(r.day + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })),

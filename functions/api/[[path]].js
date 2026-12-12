@@ -12,6 +12,8 @@
 //                         texting service (optional). Coupon texts stay switched off until all
 //                         three are set. TWILIO_FROM is the sending number (+1801...) or a
 //                         Messaging Service ID (starts with MG).
+//                         Twilio also sends STOP/START replies to /api/twilio-inbound so the
+//                         deals list knows who opted out (set as the number's incoming webhook).
 
 // ---- Stores. Add a store here to give it its own survey link (?s=<key>). ----
 const STORES = {
@@ -29,6 +31,7 @@ const COUPON_COOLDOWN_DAYS = 7;       // one coupon per phone per this many days
 const FOLLOWUP_HOURS = 24;            // unresolved complaints are re-sent after this long
 const TEXTS_PER_NETWORK_PER_HOUR = 30; // stops someone using the survey to spam texts
 const REDEEM_SCREEN_MINUTES = 5;      // how long the green "redeemed" screen stays valid to show
+const DEALS_PER_MONTH = 4;            // most deals texts a month, stated on the checkbox
 const PIN_TRIES = 10;                 // wrong PINs allowed per 15 minutes per network
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -56,6 +59,29 @@ const SCHEMA = [
    )`,
   `CREATE TABLE IF NOT EXISTS pin_fails (ip TEXT NOT NULL, at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS sms_log (ip TEXT NOT NULL, at INTEGER NOT NULL)`,
+  // Deals texts (marketing). One row per phone number with where it stands now,
+  // plus a log of every opt-in and opt-out with the exact wording the guest agreed to.
+  `CREATE TABLE IF NOT EXISTS sms_deals (
+     phone TEXT PRIMARY KEY,
+     store TEXT NOT NULL,
+     status TEXT NOT NULL,
+     opted_in_at INTEGER NOT NULL,
+     opted_out_at INTEGER,
+     source TEXT,
+     consent_text TEXT
+   )`,
+  `CREATE TABLE IF NOT EXISTS sms_consent_log (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     phone TEXT NOT NULL,
+     store TEXT,
+     action TEXT NOT NULL,
+     source TEXT,
+     consent_text TEXT,
+     ip TEXT,
+     user_agent TEXT,
+     response_id INTEGER,
+     at INTEGER NOT NULL
+   )`,
   `CREATE INDEX IF NOT EXISTS idx_responses_status ON responses (status, alerted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_coupons_device ON coupons (device, issued_at)`,
 ];
@@ -163,6 +189,41 @@ function normalizePhone(raw) {
   return "+1" + d;
 }
 
+// Store name as guests know it, e.g. "Chubby's Express Lehi".
+const placeName = (store) => `${store.name} ${String(store.city || "").split(",")[0]}`.trim();
+
+// The exact checkbox wording. The page shows this text, and the same text is saved
+// with each opt-in as proof of what the guest agreed to.
+const dealsConsentText = (store) =>
+  `Also text me deals and specials from ${placeName(store)}. Up to ${DEALS_PER_MONTH} msgs/month. ` +
+  "Msg & data rates may apply. Consent is not a condition of purchase. Reply HELP for help, STOP to cancel.";
+
+// Saves a deals opt-in (from the survey checkbox) or opt-out/opt-in (from a STOP/START reply).
+async function recordDeals(env, { phone, storeKey, action, source, consentText, request, responseId }) {
+  const now = Date.now();
+  const ip = request ? request.headers.get("cf-connecting-ip") || "" : "";
+  const ua = request ? clean(request.headers.get("user-agent") || "", 300) : "";
+  const db = env.DB;
+  const steps = [
+    db.prepare(
+      "INSERT INTO sms_consent_log (phone, store, action, source, consent_text, ip, user_agent, response_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    ).bind(phone, storeKey || null, action, source, consentText || null, ip, ua, responseId || null, now),
+  ];
+  if (action === "opt_in") {
+    steps.push(db.prepare(
+      `INSERT INTO sms_deals (phone, store, status, opted_in_at, opted_out_at, source, consent_text)
+       VALUES (?1, ?2, 'subscribed', ?3, NULL, ?4, ?5)
+       ON CONFLICT(phone) DO UPDATE SET status = 'subscribed', opted_in_at = ?3, opted_out_at = NULL,
+         source = ?4, consent_text = COALESCE(?5, sms_deals.consent_text), store = COALESCE(?2, sms_deals.store)`
+    ).bind(phone, storeKey || "lehi", now, source, consentText || null));
+  } else {
+    steps.push(db.prepare(
+      "UPDATE sms_deals SET status = 'opted_out', opted_out_at = ? WHERE phone = ?"
+    ).bind(now, phone));
+  }
+  await db.batch(steps);
+}
+
 async function sendSms(env, to, text) {
   const base = env.TWILIO_API_BASE || "https://api.twilio.com";
   const form = new URLSearchParams({ To: to, Body: text });
@@ -219,7 +280,7 @@ async function textCoupon(env, request, origin, r, phoneRaw) {
   if (!claimed.meta.changes) return { ok: true, already: true };
 
   const store = STORES[coupon.store] || { name: "Chubby's", city: "" };
-  const place = `${store.name} ${store.city.split(",")[0]}`.trim();
+  const place = placeName(store);
   const until = new Date(coupon.expires_at).toLocaleDateString("en-US", { timeZone: "America/Denver", month: "short", day: "numeric" });
   const sent = await sendSms(
     env, phone,
@@ -334,6 +395,10 @@ async function handleFeedback(context, body, origin) {
   const name = clean(body.name, 80);
   const phone = clean(body.phone, 30);
   if (!comment && !phone) return json({ error: "Tell us what went wrong or leave a number so we can reach you." }, 400);
+  const wantsDeals = body.deals === true;
+  if (wantsDeals && !normalizePhone(phone)) {
+    return json({ error: "To get deals by text, enter a 10-digit US mobile number (or uncheck the box)." }, 400);
+  }
 
   const now = Date.now();
   await env.DB.prepare(
@@ -345,6 +410,13 @@ async function handleFeedback(context, body, origin) {
     complaintText("New low rating", { ...r, comment, name, phone }, origin)
   );
   if (!sent) console.log("Chat alert was not delivered for response", r.id);
+
+  if (wantsDeals) {
+    await recordDeals(env, {
+      phone: normalizePhone(phone), storeKey: r.store, action: "opt_in", source: "survey_low_rating",
+      consentText: dealsConsentText(STORES[r.store] || STORES.lehi), request, responseId: r.id,
+    });
+  }
 
   // If texting is on and they left a mobile number, text their coupon link as well.
   let texted = false;
@@ -360,12 +432,67 @@ async function handleTextMe(context, body, origin) {
   const { env, request } = context;
   const r = await env.DB.prepare("SELECT * FROM responses WHERE token = ?").bind(clean(body.token, 64)).first();
   if (!r) return json({ error: "We could not find your rating. Please start again." }, 404);
-  const t = await textCoupon(env, request, origin, r, body.phone);
-  if (t.error) return json({ error: t.error }, 400);
+  const phone = normalizePhone(body.phone);
+  if (!phone) return json({ error: "Enter a 10-digit US mobile number." }, 400);
+  const wantsDeals = body.deals === true;
+
+  // The deals checkbox is saved on its own: the coupon comes either way.
+  if (wantsDeals) {
+    await recordDeals(env, {
+      phone, storeKey: r.store, action: "opt_in", source: "survey_happy",
+      consentText: dealsConsentText(STORES[r.store] || STORES.lehi), request, responseId: r.id,
+    });
+  }
   if (!r.phone) {
     await env.DB.prepare("UPDATE responses SET phone = ? WHERE id = ?").bind(clean(body.phone, 30), r.id).run();
   }
-  return json({ ok: true });
+
+  // Until texting is switched on, keep the number (and any deals opt-in) and point to the on-screen code.
+  if (!smsOn(env)) return json({ ok: true, texted: false, deals: wantsDeals });
+
+  const t = await textCoupon(env, request, origin, r, body.phone);
+  if (t.error) return json({ error: t.error, deals: wantsDeals }, 400);
+  return json({ ok: true, texted: true, deals: wantsDeals });
+}
+
+// ---- Twilio: replies from guests (STOP / START) ----
+// Twilio itself blocks texts after STOP and sends the standard replies; this only
+// keeps the deals list in step. Requests are checked against Twilio's signature.
+const STOP_WORDS = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "REVOKE"];
+const START_WORDS = ["START", "UNSTOP", "YES"];
+
+async function twilioSignatureOk(env, request, params) {
+  const given = request.headers.get("x-twilio-signature") || "";
+  if (!env.TWILIO_AUTH_TOKEN || !given) return false;
+  let data = request.url;
+  for (const key of [...params.keys()].sort()) data += key + params.get(key);
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(env.TWILIO_AUTH_TOKEN), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(data));
+  const expected = btoa(String.fromCharCode(...new Uint8Array(sig)));
+  return sameText(given, expected);
+}
+
+async function handleTwilioInbound(context) {
+  const { env, request } = context;
+  const twiml = new Response('<?xml version="1.0" encoding="UTF-8"?><Response></Response>', {
+    headers: { "content-type": "text/xml; charset=utf-8" },
+  });
+  const params = new URLSearchParams(await request.text());
+  if (!(await twilioSignatureOk(env, request, params))) return new Response("Not allowed.", { status: 403 });
+  const phone = normalizePhone(params.get("From"));
+  // Twilio's Advanced Opt-Out marks keyword replies with OptOutType (STOP, START, HELP).
+  const word = String(params.get("OptOutType") || params.get("Body") || "").trim().toUpperCase().replace(/[^A-Z]/g, "");
+  if (!phone) return twiml;
+  if (STOP_WORDS.includes(word)) {
+    await recordDeals(env, { phone, action: "opt_out", source: "reply_" + word });
+  } else if (START_WORDS.includes(word)) {
+    // Only puts back someone who was on the deals list before.
+    const had = await env.DB.prepare("SELECT store FROM sms_deals WHERE phone = ?").bind(phone).first();
+    if (had) await recordDeals(env, { phone, storeKey: had.store, action: "opt_in", source: "reply_" + word });
+  }
+  return twiml;
 }
 
 // ---- Coupon link from the text: look it up, and redeem it with one tap ----
@@ -467,7 +594,7 @@ async function handleResults(context, body) {
   const since = now - days * DAY;
   const db = env.DB;
 
-  const [ratings, open, resolved, coupons] = await db.batch([
+  const [ratings, open, resolved, coupons, deals] = await db.batch([
     db.prepare("SELECT rating, created_at, google_clicked_at FROM responses WHERE store = ? AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
     db.prepare("SELECT token, rating, comment, name, phone, created_at, alerted_at, followup_at FROM responses WHERE store = ? AND status = 'open' ORDER BY alerted_at").bind(storeKey),
     db.prepare("SELECT rating, comment, name, phone, created_at, resolved_at, resolved_by, resolved_note FROM responses WHERE store = ? AND status = 'resolved' AND resolved_at > ? ORDER BY resolved_at DESC LIMIT 100").bind(storeKey, since),
@@ -478,6 +605,7 @@ async function handleResults(context, body) {
               SUM(CASE WHEN redeemed_at IS NULL AND expires_at >= ?1 THEN 1 ELSE 0 END) AS unused
        FROM coupons WHERE store = ?2 AND issued_at > ?3`
     ).bind(now, storeKey, since),
+    db.prepare("SELECT phone, status, opted_in_at, opted_out_at, source FROM sms_deals WHERE store = ? ORDER BY opted_in_at DESC LIMIT 1000").bind(storeKey),
   ]);
 
   const rows = ratings.results;
@@ -520,6 +648,18 @@ async function handleResults(context, body) {
       receivedAt: when(r.created_at), resolvedAt: when(r.resolved_at), resolvedBy: r.resolved_by, note: r.resolved_note,
     })),
     coupons: { issued: c.issued || 0, redeemed: c.redeemed || 0, expired: c.expired || 0, unused: c.unused || 0 },
+    deals: {
+      subscribed: deals.results.filter((d) => d.status === "subscribed").length,
+      optedOut: deals.results.filter((d) => d.status === "opted_out").length,
+      newInPeriod: deals.results.filter((d) => d.status === "subscribed" && d.opted_in_at > since).length,
+      list: deals.results.map((d) => ({
+        phone: d.phone.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3"),
+        status: d.status,
+        optedInAt: when(d.opted_in_at),
+        optedOutAt: d.opted_out_at ? when(d.opted_out_at) : null,
+        source: d.source === "survey_happy" ? "Survey (4–5 stars)" : d.source === "survey_low_rating" ? "Survey (low rating)" : "Text reply",
+      })),
+    },
   });
 }
 
@@ -538,7 +678,10 @@ export async function onRequest(context) {
       const key = url.searchParams.get("s") || "lehi";
       const store = STORES[key];
       if (!store) return json({ error: "Unknown store." }, 404);
-      return json({ key, name: store.name, city: store.city, googleReviewUrl: store.googleReviewUrl, offer: OFFER, happyFrom: HAPPY_FROM, smsEnabled: smsOn(env) });
+      return json({
+        key, name: store.name, city: store.city, googleReviewUrl: store.googleReviewUrl, offer: OFFER, happyFrom: HAPPY_FROM,
+        smsEnabled: smsOn(env), dealsConsentText: dealsConsentText(store),
+      });
     }
 
     // Opening the link from the text only looks the coupon up. It never redeems it,
@@ -554,6 +697,7 @@ export async function onRequest(context) {
     }
 
     if (request.method !== "POST") return json({ error: "Not found." }, 404);
+    if (route === "twilio-inbound") return await handleTwilioInbound(context);
     let body;
     try {
       body = await request.json();

@@ -37,6 +37,10 @@
       <div class="field"><label for="name">Your name</label><input id="name" type="text" autocomplete="name" maxlength="80"></div>
       <div class="field"><label for="phone">Mobile number so the owner can reach you</label><input id="phone" type="tel" autocomplete="tel" maxlength="30">
         <p class="small muted" id="phoneNote" hidden>We'll also send one text with a link to your free cookie coupon. Message and data rates may apply. Reply STOP to opt out.</p></div>
+      <div class="field">
+        <label class="check" for="dealsLow"><input type="checkbox" id="dealsLow" class="dealsBox"><span class="dealsText">Also text me deals and specials from Chubby's Express Lehi. Up to 4 msgs/month. Msg &amp; data rates may apply. Consent is not a condition of purchase. Reply HELP for help, STOP to cancel.</span></label>
+        <p class="small legal"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
+      </div>
       <p class="msg bad" id="formError" hidden></p>
       <button class="btn" type="submit" id="sendBtn">Send to the owner</button>
     </form>
@@ -54,6 +58,10 @@
       <div class="field"><label for="textPhone">Want your coupon by text? Enter your mobile number</label><input id="textPhone" type="tel" autocomplete="tel" maxlength="30"></div>
       <button class="btn alt" type="submit" id="textBtn">Text me my coupon</button>
       <p class="small muted">We'll send one text with a link to redeem your free cookie. Message and data rates may apply. Reply STOP to opt out.</p>
+      <div class="field">
+        <label class="check" for="dealsHappy"><input type="checkbox" id="dealsHappy" class="dealsBox"><span class="dealsText">Also text me deals and specials from Chubby's Express Lehi. Up to 4 msgs/month. Msg &amp; data rates may apply. Consent is not a condition of purchase. Reply HELP for help, STOP to cancel.</span></label>
+        <p class="small legal"><a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
+      </div>
       <p class="msg" id="textMsg" role="status" hidden></p>
     </form>
   </section>
@@ -125,7 +133,9 @@ async function pick(rating) {
     drawStars($("starsDetails"), rating);
     drawStars($("starsHappy"), rating);
     drawCoupon();
-    $("textForm").hidden = !(smsEnabled && data.coupon);
+    // Shown even before texting is switched on: the number and any deals opt-in are saved,
+    // and the guest is pointed to the on-screen code until texts can go out.
+    $("textForm").hidden = !data.coupon;
     show(data.happy ? "happyDone" : "details");
   } catch (err) {
     showError($("rateError"), err.message);
@@ -148,7 +158,7 @@ $("feedbackForm").addEventListener("submit", async (e) => {
   showError($("formError"), "");
   $("sendBtn").disabled = true;
   try {
-    const sent = await api("feedback", { token: session.token, comment: $("comment").value, name: $("name").value, phone: $("phone").value });
+    const sent = await api("feedback", { token: session.token, comment: $("comment").value, name: $("name").value, phone: $("phone").value, deals: $("dealsLow").checked });
     $("textedNote").hidden = !sent.texted;
     show("unhappyDone");
   } catch (err) {
@@ -173,10 +183,14 @@ $("textForm").addEventListener("submit", async (e) => {
   const msg = $("textMsg");
   $("textBtn").disabled = true;
   try {
-    await api("textme", { token: session.token, phone: $("textPhone").value });
+    const res = await api("textme", { token: session.token, phone: $("textPhone").value, deals: $("dealsHappy").checked });
     msg.className = "msg ok";
-    msg.textContent = "Sent! On your next visit, open the link in the text and show it at the register.";
+    msg.textContent = res.texted
+      ? "Sent! On your next visit, open the link in the text and show it at the register."
+      : "Thanks! Coupon texts start soon. For now, take a screenshot of your code above and show it at the register.";
+    if (res.deals) msg.textContent += " You're signed up for deals by text.";
     $("textPhone").disabled = true; // one text per coupon: leave the button off
+    $("dealsHappy").disabled = true;
   } catch (err) {
     msg.className = "msg bad";
     msg.textContent = err.message;
@@ -196,6 +210,7 @@ api("store?s=" + encodeURIComponent(storeKey)).then((store) => {
   $("storeCity").textContent = store.city;
   for (const a of document.querySelectorAll(".googleLink")) a.href = store.googleReviewUrl;
   smsEnabled = Boolean(store.smsEnabled);
+  if (store.dealsConsentText) for (const el of document.querySelectorAll(".dealsText")) el.textContent = store.dealsConsentText;
   $("phoneNote").hidden = !smsEnabled;
 }).catch((err) => showError($("rateError"), err.message));
 </script>

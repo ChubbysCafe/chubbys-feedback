@@ -16,10 +16,18 @@ Guest feedback survey for Chubby's, starting with a pilot at Chubby's Express in
 
 When the three `TWILIO_` settings below are filled in, the survey offers "Text me my coupon". The guest gets one text with a link. At the register they open it and the cashier taps one button; the screen turns green with a moving clock for 5 minutes, and the coupon is marked used. Opening the link never redeems by itself. One texted coupon per phone number per week. Guests who skip the text still get the on-screen code, and the staff page keeps working. Unhappy guests who leave a mobile number are texted their coupon too.
 
+## Deals by text (opt-in) and policy pages
+
+Both phone-number screens have a separate, unchecked box: "Also text me deals and specials from Chubby's Express Lehi. Up to 4 msgs/month..." with Privacy Policy and Terms links under it (`/privacy`, `/terms`). Guests get the coupon whether or not they check it. Each opt-in is saved with the phone number, time, store and the exact wording shown, and listed on the results page under "Deals text list".
+
+The phone box on the 4–5 star screen shows even while texting is off: the number and any opt-in are saved and the guest is told to screenshot the on-screen code.
+
+**STOP/START replies:** in Twilio, set the sending number's (or Messaging Service's) incoming message webhook to `https://feedback.chubbyscafe.com/api/twilio-inbound` (HTTP POST). STOP marks the number opted out on the deals list; START puts it back. Twilio itself still blocks texts after STOP and sends the standard STOP/HELP replies.
+
 ## What is in this folder
 
 - `public/` is the website. Only this folder is published.
-  - `index.html` guest survey, `staff.html` coupon redeem page, `resolve.html` mark-resolved page, `r.html` one-tap redeem page opened from the text, `results.html` results page, `styles.css` shared colors and fonts.
+  - `index.html` guest survey, `staff.html` coupon redeem page, `resolve.html` mark-resolved page, `r.html` one-tap redeem page opened from the text, `privacy.html` and `terms.html` policy pages, `results.html` results page, `styles.css` shared colors and fonts.
 - `functions/api/[[path]].js` is the part that saves ratings, makes coupon codes and sends Chat messages. The store list, the offer wording, the 30-day coupon life and the 4-star cutoff are at the top of that file.
 - `.github/workflows/followup.yml` runs the hourly check for complaints open more than 24 hours.
 
