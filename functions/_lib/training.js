@@ -31,6 +31,18 @@ export const TRAINING_HTML = `
     <li>Tap <b>Mark resolved</b> in the alert. Enter the staff PIN, your name, and what you did for the guest. You can also mark it resolved from the Open complaints list on the results page.</li>
     <li>Anything still open after <b>24 hours</b> is posted again to the owner's follow-up space.</li>
   </ol>
+  <h3>Complaints by phone or in person</h3>
+  <ol>
+    <li>On the results page, tap <b>+ Log a complaint</b>. Pick <b>Phone call</b> or <b>In person</b>, and enter the guest's name, mobile number, what happened and your name.</li>
+    <li>Choose what to do: <b>text a make-it-right coupon</b>, <b>mark resolved</b> with no coupon, or <b>save as open</b> to follow up later.</li>
+    <li>Before texting a coupon, ask: "Can we text you a coupon at this number?" Only check <b>The guest agreed</b> box if they say yes.</li>
+  </ol>
+  <h3>Make-it-right coupons</h3>
+  <ul>
+    <li>Choose a free cookie, side dish, soda, dessert or scone, or pick <b>Other</b> and type it in (for example the item missing from a to-go order).</li>
+    <li>Any complaint with a phone number, from the survey or logged, has a <b>Text a coupon</b> button. Sending one marks an open complaint resolved.</li>
+    <li>If the text can't go out, the page shows a coupon code to read to the guest instead.</li>
+  </ul>
   <p>Guest names and phone numbers are only for following up on their visit. Don't share them or add them to any other list.</p>
 </section>
 
@@ -48,8 +60,8 @@ export const TRAINING_HTML = `
   </ol>
   <h3>Every time</h3>
   <ul>
-    <li>The coupon is for one cookie, <b>Chocolate Chip or Monster</b>, guest's choice.</li>
-    <li>Ring it with the <b>Review Free Cookie</b> button in Genius so it's counted.</li>
+    <li>The coupon screen shows what to give. Survey coupons are one cookie, <b>Chocolate Chip or Monster</b>, guest's choice.</li>
+    <li>Ring survey cookies with the <b>Review Free Cookie</b> button in Genius, and make-it-right coupons with the <b>Make It Right</b> button. The screen tells you which.</li>
     <li>Each coupon works once and lasts 30 days. One coupon per guest per week.</li>
   </ul>
 </section>

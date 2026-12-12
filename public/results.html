@@ -37,6 +37,21 @@
   .dlRow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-top: 12px; }
   .dlRow h2 { margin: 0; }
   .btn.dl { width: auto; min-height: 44px; padding: 8px 16px; font-size: 15px; }
+  .logForm { gap: 14px; }
+  .logForm[hidden], .couponFields[hidden], .field[hidden] { display: none; }
+  .flabel { font-weight: 600; font-size: 15px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 6px; }
+  .seg.col { flex-direction: column; }
+  .seg label { display: flex; gap: 8px; align-items: center; font-weight: 400; cursor: pointer; }
+  .seg input { width: 20px; height: 20px; margin: 0; accent-color: var(--navy); }
+  .couponFields { display: flex; flex-direction: column; gap: 10px; background: var(--bg, #faf7f2); border: 1px dashed var(--navy); border-radius: 10px; padding: 12px; }
+  .row2 { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .row2 .btn { width: auto; padding: 10px 22px; }
+  .chan { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #e8ecf5; color: var(--navy); }
+  .mr { font-size: 14px; background: #eef7ef; border: 1px solid #b9dcbf; border-radius: 8px; padding: 6px 10px; }
+  details.send summary { cursor: pointer; font-weight: 700; color: var(--navy); }
+  details.send[open] { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .resolveHead { margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -60,11 +75,34 @@
     <div class="tiles" id="tiles"></div>
     <div class="card"><div class="bars" id="bars"></div></div>
 
-    <h2>Open complaints</h2>
+    <div class="dlRow">
+      <h2>Open complaints</h2>
+      <button class="btn alt dl" type="button" id="logToggle">+ Log a complaint</button>
+    </div>
+    <form class="card logForm" id="logForm" hidden novalidate>
+      <div class="small muted">For a guest who called or told us in person.</div>
+      <div class="field"><span class="flabel">How did the guest tell us?</span>
+        <div class="seg"><label><input type="radio" name="channel" value="phone"> Phone call</label><label><input type="radio" name="channel" value="in_person"> In person</label></div></div>
+      <div class="field"><label for="lgName">Guest name</label><input id="lgName" type="text" maxlength="80"></div>
+      <div class="field"><label for="lgPhone">Guest mobile number</label><input id="lgPhone" type="tel" maxlength="30"></div>
+      <div class="field"><label for="lgComment">What happened?</label><textarea id="lgComment" maxlength="2000"></textarea></div>
+      <div class="field"><label for="lgBy">Your name</label><input id="lgBy" type="text" maxlength="60"></div>
+      <div class="field"><span class="flabel">What do you want to do?</span>
+        <div class="seg col">
+          <label><input type="radio" name="action" value="coupon"> Text a make-it-right coupon (marks it resolved)</label>
+          <label><input type="radio" name="action" value="resolve"> Mark resolved, no coupon</label>
+          <label><input type="radio" name="action" value="open"> Save as open, follow up later</label>
+        </div></div>
+      <div class="couponFields" id="lgCouponFields" hidden></div>
+      <div class="field" id="lgNoteField" hidden><label for="lgNote">What did you do for the guest? (optional)</label><input id="lgNote" type="text" maxlength="1000"></div>
+      <p class="msg" id="lgMsg" role="status" hidden></p>
+      <div class="row2"><button class="btn" type="submit" id="lgGo">Save complaint</button><button class="link" type="button" id="lgCancel">Cancel</button></div>
+    </form>
     <div class="cards" id="open"></div>
 
     <h2>Coupons</h2>
     <div class="tiles" id="coupons"></div>
+    <div class="tiles" id="mrTiles"></div>
 
     <h2>Deals text list</h2>
     <div class="tiles" id="dealsTiles"></div>
@@ -123,13 +161,21 @@ function tile(num, label) {
 function complaintCard(c, isOpen) {
   const card = el("div", "card");
   const head = el("div", "head");
-  head.append(el("span", "", starText(c.rating) + "  " + c.receivedAt));
+  const label = el("span", "");
+  if (c.channel) label.append(el("span", "chan", c.channel === "phone" ? "Phone call" : "In person"), document.createTextNode("  " + c.receivedAt));
+  else label.textContent = starText(c.rating) + "  " + c.receivedAt;
+  head.append(label);
   if (isOpen) head.append(el("span", c.hoursOpen >= 24 ? "tag" : "small muted", "Open " + (c.hoursOpen < 1 ? "under 1 hour" : c.hoursOpen + " hours")));
   card.append(head, el("div", "comment", c.comment || "(no comment)"));
   const who = el("div", "");
   who.append(el("span", "", (c.name || "No name") + " · "));
   if (c.phone) { const a = el("a", "", c.phone); a.href = telHref(c.phone); who.append(a); } else who.append(el("span", "muted", "no phone"));
   card.append(who);
+  if (c.loggedBy) card.append(el("div", "small muted", "Logged by " + c.loggedBy));
+  for (const m of c.makeRight || []) {
+    card.append(el("div", "mr", `${m.offer} · ${m.texted ? "texted" : "code " + m.code + ", not texted"} by ${m.by || "manager"} ${m.sentAt} · ${m.state}`));
+  }
+  if (c.phone) card.append(sendCouponBox(c));
   if (!isOpen) {
     card.append(el("div", "small muted", "Resolved " + c.resolvedAt + " by " + (c.resolvedBy || "staff") + (c.note ? ": " + c.note : "")));
     return card;
@@ -145,11 +191,65 @@ function complaintCard(c, isOpen) {
       await load();
     } catch (err) { msg.textContent = err.message; btn.disabled = false; }
   });
-  card.append(by, note, btn, msg);
+  card.append(el("div", "flabel resolveHead", c.phone ? "Or mark resolved without a coupon" : "Mark resolved"), by, note, btn, msg);
   return card;
 }
 
+// Coupon picker: the set list plus "Other" (typed in). Returns { box, read }.
+function couponPicker(idPrefix, needConsent) {
+  const box = el("div", "couponFields");
+  const lab = el("label", "", "Coupon for"); lab.htmlFor = idPrefix + "Item";
+  const sel = el("select"); sel.id = idPrefix + "Item";
+  sel.append(new Option("Choose…", ""));
+  for (const it of ITEMS) sel.append(new Option(it, it));
+  sel.append(new Option("Other (type it in)", "Other"));
+  const other = el("input"); other.type = "text"; other.maxLength = 40; other.placeholder = "e.g. Free 1/3 lb burger"; other.hidden = true;
+  other.setAttribute("aria-label", "What the coupon is for");
+  sel.addEventListener("change", () => { other.hidden = sel.value !== "Other"; if (!other.hidden) other.focus(); });
+  const f = el("div", "field"); f.append(lab, sel, other);
+  box.append(f);
+  let consent = null;
+  if (needConsent) {
+    const cl = el("label", "check");
+    consent = el("input"); consent.type = "checkbox";
+    cl.append(consent, el("span", "", "The guest agreed to get a text with this coupon."));
+    box.append(cl);
+  }
+  box.append(el("div", "small muted", "Texted as a one-tap link, good for 30 days. Cashiers ring it with the Make It Right button in Genius."));
+  return { box, read: () => ({ item: sel.value, other: other.value, consent: consent ? consent.checked : undefined }) };
+}
+
+function couponResult(res) {
+  const c = res.coupon;
+  return c.texted
+    ? `Texted: ${c.offer}, good through ${c.expires}.`
+    : `Coupon made but not texted (${c.reason}) Give the guest code ${c.code} for ${c.offer}, good through ${c.expires}.`;
+}
+
+function sendCouponBox(c) {
+  const d = el("details", "send");
+  d.append(el("summary", "", "Text a coupon"));
+  const pick = couponPicker("sc" + c.token.slice(0, 6), Boolean(c.channel));
+  const by = el("input"); by.type = "text"; by.placeholder = "Your name"; by.maxLength = 60; by.setAttribute("aria-label", "Your name");
+  const btn = el("button", "btn alt", "Send coupon text"); btn.type = "button";
+  const msg = el("div", "small"); msg.setAttribute("role", "status");
+  btn.addEventListener("click", async () => {
+    btn.disabled = true; msg.textContent = "";
+    try {
+      const res = await post("send-coupon", { password: $("password").value, token: c.token, by: by.value, ...pick.read() });
+      flash = couponResult(res);
+      await load();
+    } catch (err) { msg.textContent = err.message; btn.disabled = false; }
+  });
+  d.append(pick.box, by, btn, msg);
+  return d;
+}
+
+let ITEMS = [];
+let flash = "";
+
 function render(d) {
+  ITEMS = (d.makeRight && d.makeRight.items) || ITEMS;
   $("storeLine").textContent = d.store.name + " · " + d.store.city;
   const s = d.summary;
   $("tiles").replaceChildren(
@@ -173,6 +273,9 @@ function render(d) {
   $("resolved").replaceChildren(...(d.resolved.length ? d.resolved.map((c) => complaintCard(c, false)) : [el("p", "muted", "None in this period.")]));
   const c = d.coupons;
   $("coupons").replaceChildren(tile(c.issued, "Issued"), tile(c.redeemed, "Redeemed"), tile(c.unused, "Not used yet"), tile(c.expired, "Expired unused"));
+  const mr = d.makeRight || { sent: 0, redeemed: 0 };
+  $("mrTiles").replaceChildren(tile(mr.sent, "Make-it-right coupons sent"), tile(mr.redeemed, "Make-it-right redeemed"));
+  if (flash) { $("lgMsg").className = "msg ok"; $("lgMsg").textContent = flash; $("lgMsg").hidden = false; $("logForm").hidden = false; flash = ""; }
   const dl = d.deals || { subscribed: 0, optedOut: 0, newInPeriod: 0, list: [] };
   $("dealsTiles").replaceChildren(tile(dl.subscribed, "Signed up"), tile(dl.newInPeriod, "New this period"), tile(dl.optedOut, "Opted out (STOP)"));
   $("dealsList").replaceChildren(...(dl.list.length ? dl.list.map((r) => {
@@ -205,7 +308,8 @@ $("downloadLow").addEventListener("click", async () => {
   try {
     const { rows } = await post("export-low", { password: $("password").value, store: new URLSearchParams(location.search).get("s") || "lehi" });
     const cols = [["date", "Date"], ["face", "Rating"], ["name", "Name"], ["phone", "Phone"], ["comment", "What went wrong"],
-      ["status", "Status"], ["followedUp", "Sent to owner after 24 hours"], ["resolvedAt", "Resolved"], ["resolvedBy", "Resolved by"], ["note", "What we did"]];
+      ["status", "Status"], ["followedUp", "Sent to owner after 24 hours"], ["resolvedAt", "Resolved"], ["resolvedBy", "Resolved by"], ["note", "What we did"],
+      ["loggedBy", "Logged by"], ["coupons", "Make-it-right coupons"]];
     // Quote every cell; a leading = + - @ is prefixed so spreadsheets never treat a guest's comment as a formula.
     const cell = (v) => { let t = String(v ?? ""); if (/^[=+\-@]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
     const csv = [cols.map((c) => cell(c[1])).join(","), ...rows.map((r) => cols.map((c) => cell(r[c[0]])).join(","))].join("\r\n");
@@ -220,6 +324,51 @@ $("downloadLow").addEventListener("click", async () => {
     msg.className = "msg bad"; msg.textContent = e.message; msg.hidden = false;
   } finally {
     btn.disabled = false;
+  }
+});
+
+// ---- Log a complaint (phone call or in person) ----
+let lgPick = null;
+function resetLog() {
+  $("logForm").reset();
+  $("lgCouponFields").hidden = true; $("lgCouponFields").replaceChildren();
+  $("lgNoteField").hidden = true; lgPick = null;
+  $("lgGo").textContent = "Save complaint";
+}
+$("logToggle").addEventListener("click", () => {
+  const f = $("logForm");
+  f.hidden = !f.hidden;
+  $("lgMsg").hidden = true;
+  if (!f.hidden) { resetLog(); f.querySelector("input[name=channel]").focus(); }
+});
+$("lgCancel").addEventListener("click", () => { resetLog(); $("logForm").hidden = true; $("lgMsg").hidden = true; });
+for (const r of document.querySelectorAll("#logForm input[name=action]")) {
+  r.addEventListener("change", () => {
+    const a = r.value;
+    $("lgCouponFields").hidden = a !== "coupon";
+    if (a === "coupon" && !lgPick) { lgPick = couponPicker("lg", true); $("lgCouponFields").replaceChildren(...lgPick.box.childNodes); }
+    $("lgNoteField").hidden = a === "open";
+    $("lgGo").textContent = a === "coupon" ? "Save and text coupon" : a === "resolve" ? "Save as resolved" : "Save as open";
+  });
+}
+$("logForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = $("lgMsg"); msg.hidden = true;
+  const val = (n) => (document.querySelector(`#logForm input[name=${n}]:checked`) || {}).value;
+  $("lgGo").disabled = true;
+  try {
+    const res = await post("log-complaint", {
+      password: $("password").value, store: new URLSearchParams(location.search).get("s") || "lehi",
+      channel: val("channel"), action: val("action"), name: $("lgName").value, phone: $("lgPhone").value,
+      comment: $("lgComment").value, by: $("lgBy").value, note: $("lgNote").value, ...(lgPick ? lgPick.read() : {}),
+    });
+    flash = res.coupon ? "Complaint saved. " + couponResult(res) : res.status === "open" ? "Complaint saved as open." : "Complaint saved as resolved.";
+    resetLog();
+    await load();
+  } catch (err) {
+    msg.className = "msg bad"; msg.textContent = err.message; msg.hidden = false;
+  } finally {
+    $("lgGo").disabled = false;
   }
 });
 

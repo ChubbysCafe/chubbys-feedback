@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Your free cookie | Chubby's</title>
+<title>Your coupon | Chubby's</title>
 <link rel="icon" type="image/png" href="assets/express-logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Rethink+Sans:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="styles.css">
@@ -45,7 +45,7 @@
       <div class="clock" id="clock"></div>
       <div class="small">Redeemed <span id="redeemedAt"></span></div>
     </div>
-    <p><strong>Cashier:</strong> give one cookie and ring it with the Review Free Cookie button.</p>
+    <p><strong>Cashier:</strong> give the <span id="cashOffer">free cookie</span>. <span id="cashRing">Ring it with the Review Free Cookie button.</span></p>
     <p class="small muted">This green screen is live for <span id="left"></span>. A screenshot does not count: the clock must be moving.</p>
   </section>
 
@@ -75,6 +75,8 @@ function render(d) {
     show("valid");
   } else if (d.state === "redeemed") {
     $("doneOffer").textContent = d.offer;
+    $("cashOffer").textContent = String(d.offer || "free cookie").toLowerCase();
+    if (d.ring) $("cashRing").textContent = d.ring;
     $("redeemedAt").textContent = d.redeemedAt;
     const endsAt = Date.now() + d.secondsLeft * 1000;
     const tick = () => {
