@@ -42,6 +42,7 @@ export const TRAINING_HTML = `
     <li>Choose a free cookie, side dish, soda, dessert or scone, or pick <b>Other</b> and type it in (for example the item missing from a to-go order).</li>
     <li>Any complaint with a phone number, from the survey or logged, has a <b>Text a coupon</b> button. Sending one marks an open complaint resolved.</li>
     <li>If the text can't go out, the page shows a coupon code to read to the guest instead.</li>
+    <li>If the guest doesn't want a text, choose <b>Leave an offer on file</b>. When they come in, any cashier opens the <a href="/staff" target="_blank" rel="noopener">staff page</a>, searches their name or the last 4 digits of their phone under <b>Offers on file</b>, gives the item, taps <b>Redeem</b> twice, and rings it with <b>Make It Right</b>.</li>
   </ul>
   <p>Guest names and phone numbers are only for following up on their visit. Don't share them or add them to any other list.</p>
 </section>

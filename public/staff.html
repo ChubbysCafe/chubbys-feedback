@@ -12,7 +12,7 @@
 <body>
 <header class="bar"><div class="in">
   <img src="assets/express-logo.png" alt="Chubby's Express logo">
-  <div><div class="brand">Staff</div><div class="sub">Redeem a coupon</div></div>
+  <div><div class="brand">Staff</div><div class="sub">Coupons and offers</div></div>
 </div></header>
 <main>
   <form class="screen" id="form" novalidate>
@@ -23,7 +23,15 @@
     <button class="btn" type="submit" id="go">Check code</button>
     <p class="msg" id="result" role="status" hidden></p>
   </form>
+
+  <section class="screen" id="offersSec">
+    <h1>Offers on file</h1>
+    <p class="muted">Free items a manager promised a guest for their next visit. Find the guest, give the item, tap Redeem, and ring it with the Make It Right button in Genius.</p>
+    <button class="btn alt" type="button" id="showOffers">Show offers on file</button>
+    <div id="offers"></div>
+  </section>
 </main>
+<script src="offers.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 // The PIN stays filled in until this tab is closed, so staff type it once per shift.
@@ -48,6 +56,21 @@ $("form").addEventListener("submit", async (e) => {
     $("go").disabled = false;
   }
 });
+// Offers on file use the same staff PIN.
+const offersUi = mountOffers($("offers"), () => ({ pin: $("pin").value }));
+async function showOffers() {
+  try {
+    await offersUi.load();
+    try { sessionStorage.setItem("staffPin", $("pin").value); } catch {}
+    $("showOffers").style.display = "none";
+  } catch (e) {
+    $("offers").querySelector(".msg").className = "msg bad";
+    $("offers").querySelector(".msg").textContent = e.message === "Wrong PIN." ? "Type the staff PIN above first." : e.message;
+    $("offers").querySelector(".msg").hidden = false;
+  }
+}
+$("showOffers").addEventListener("click", showOffers);
+if ($("pin").value) showOffers();
 </script>
 </body>
 </html>

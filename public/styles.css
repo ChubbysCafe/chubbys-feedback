@@ -79,3 +79,10 @@ a.link { display: block; text-align: center; padding: 12px 0; }
 .testBox { border: 2px dashed #e0b100; background: #fffaf0; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
 .testBox .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .btn.danger { background: #fff; color: #b3261e; border: 2px solid #b3261e; width: auto; padding: 10px 16px; }
+/* Offers on file */
+.offerSearch { width: 100%; }
+.offerList { display: flex; flex-direction: column; gap: 10px; }
+.offerCard { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.offerTop { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
+.offerItem { font-family: var(--font-display); font-size: 20px; color: var(--navy); }
+.btn.offerBtn { width: auto; align-self: flex-start; padding: 8px 20px; min-height: 44px; font-size: 15px; }

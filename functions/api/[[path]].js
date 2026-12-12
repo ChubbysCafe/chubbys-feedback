@@ -116,6 +116,9 @@ async function ensureSchema(db) {
     "ALTER TABLE coupons ADD COLUMN offer TEXT",          // what it's for; NULL = the survey cookie
     "ALTER TABLE coupons ADD COLUMN sent_by TEXT",
     "ALTER TABLE coupons ADD COLUMN consent INTEGER",
+    "ALTER TABLE coupons ADD COLUMN on_file INTEGER",     // 1 = offer kept on file for the guest's next visit (not texted)
+    "ALTER TABLE coupons ADD COLUMN guest_name TEXT",
+    "ALTER TABLE coupons ADD COLUMN guest_phone TEXT",
   ];
   for (const sql of ADDED_LATER) {
     try {
@@ -647,7 +650,7 @@ async function handleResults(context, body) {
               (SELECT COUNT(*) FROM sms_deals WHERE is_test = 1) AS deals`
     ),
     db.prepare(
-      "SELECT response_id, offer, sent_by, issued_at, redeemed_at, expires_at, sms_sent_at, code FROM coupons WHERE store = ? AND kind = 'make_right' AND issued_at > ? ORDER BY issued_at"
+      "SELECT response_id, offer, sent_by, issued_at, redeemed_at, expires_at, sms_sent_at, code, on_file FROM coupons WHERE store = ? AND kind = 'make_right' AND issued_at > ? ORDER BY issued_at"
     ).bind(storeKey, now - 400 * DAY),
   ]);
   // Make-it-right coupons, grouped by complaint for the cards, and counted for the period.
@@ -655,7 +658,7 @@ async function handleResults(context, body) {
   for (const m of makeRight.results) {
     const list = mrByResponse.get(m.response_id) || [];
     list.push({
-      offer: m.offer, by: m.sent_by, sentAt: when(m.issued_at), texted: Boolean(m.sms_sent_at), code: m.code,
+      offer: m.offer, by: m.sent_by, sentAt: when(m.issued_at), texted: Boolean(m.sms_sent_at), onFile: Boolean(m.on_file), code: m.code,
       state: m.redeemed_at ? "Redeemed " + when(m.redeemed_at) : m.expires_at < now ? "Expired" : "Not used yet",
     });
     mrByResponse.set(m.response_id, list);
@@ -734,7 +737,7 @@ async function handleExportLow(context, body) {
   if (!STORES[storeKey]) return json({ error: "Unknown store." }, 400);
   const { results } = await env.DB.prepare(
     `SELECT created_at, rating, name, phone, comment, status, resolved_at, resolved_by, resolved_note, followup_at, source, logged_by,
-            (SELECT group_concat(offer || ' (' || CASE WHEN redeemed_at IS NOT NULL THEN 'redeemed' ELSE 'not used' END || ')', '; ')
+            (SELECT group_concat(offer || CASE WHEN on_file = 1 THEN ', on file' ELSE '' END || ' (' || CASE WHEN redeemed_at IS NOT NULL THEN 'redeemed' ELSE 'not used' END || ')', '; ')
                FROM coupons WHERE response_id = responses.id AND kind = 'make_right') AS make_right
      FROM responses WHERE store = ? AND is_test = 0 AND rating < ? ORDER BY created_at DESC LIMIT 20000`
   ).bind(storeKey, HAPPY_FROM).all();
@@ -797,6 +800,66 @@ async function sendMakeRight(env, origin, { r, phone, offer, by, consent }) {
   return { texted: true, code, offer, expires };
 }
 
+// Keeps a make-it-right offer on file (no text). Staff find it by name or phone and redeem it in person.
+async function makeOfferOnFile(env, { r, offer, by, name, phone }) {
+  const now = Date.now();
+  const expiresAt = now + COUPON_DAYS * DAY;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = newCouponCode();
+    try {
+      await env.DB.prepare(
+        `INSERT INTO coupons (code, response_id, store, device, issued_at, expires_at, kind, offer, sent_by, on_file, guest_name, guest_phone)
+         VALUES (?, ?, ?, NULL, ?, ?, 'make_right', ?, ?, 1, ?, ?)`
+      ).bind(code, r.id, r.store, now, expiresAt, offer, by, name || null, phone || null).run();
+      return { code, offer, expires: when(expiresAt) };
+    } catch {}
+  }
+  return { error: "Could not save the offer. Try again." };
+}
+
+const lastFour = (p) => { const d = String(p || "").replace(/\D/g, ""); return d.length >= 4 ? d.slice(-4) : ""; };
+
+// Open offers on file (not redeemed, not expired). Staff (PIN) and managers (password) can list and redeem.
+async function checkStaffOrManager(env, request, body) {
+  return body.password !== undefined ? checkManager(env, request, body.password) : checkPin(env, request, body.pin);
+}
+async function handleOffers(context, body) {
+  const { env, request } = context;
+  const denied = await checkStaffOrManager(env, request, body);
+  if (denied) return denied;
+  const storeKey = clean(body.store, 40) || "lehi";
+  const { results } = await env.DB.prepare(
+    `SELECT c.code, c.offer, c.sent_by, c.issued_at, c.expires_at, c.guest_name, c.guest_phone, r.comment
+     FROM coupons c LEFT JOIN responses r ON r.id = c.response_id
+     WHERE c.store = ? AND c.on_file = 1 AND c.redeemed_at IS NULL AND c.expires_at >= ? ORDER BY c.issued_at DESC LIMIT 500`
+  ).bind(storeKey, Date.now()).all();
+  const isManager = body.password !== undefined;
+  return json({
+    offers: results.map((o) => ({
+      code: o.code, offer: o.offer, by: o.sent_by, leftAt: when(o.issued_at), expires: when(o.expires_at),
+      name: o.guest_name || "", phoneLast4: lastFour(o.guest_phone),
+      // Managers also see the full number and what happened; cashiers only see the last 4 digits.
+      phone: isManager ? o.guest_phone || "" : undefined, reason: isManager ? o.comment || "" : undefined,
+    })),
+  });
+}
+async function handleRedeemOffer(context, body) {
+  const { env, request } = context;
+  const denied = await checkStaffOrManager(env, request, body);
+  if (denied) return denied;
+  const code = clean(body.code, 20).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const now = Date.now();
+  const c = await env.DB.prepare("SELECT * FROM coupons WHERE code = ? AND on_file = 1").bind(code).first();
+  if (!c) return json({ error: "Offer not found." }, 404);
+  if (c.redeemed_at) return json({ result: "used", message: `Already redeemed on ${when(c.redeemed_at)}.` });
+  if (c.expires_at < now) return json({ result: "expired", message: `Expired on ${when(c.expires_at)}.` });
+  const done = await env.DB.prepare(
+    "UPDATE coupons SET redeemed_at = ?, redeemed_via = 'on_file' WHERE code = ? AND redeemed_at IS NULL"
+  ).bind(now, code).run();
+  if (!done.meta.changes) return json({ result: "used", message: "Already redeemed a moment ago." });
+  return json({ result: "valid", message: `Redeemed: ${couponOffer(c)} for ${c.guest_name || "the guest"}. ${couponRing(c)}` });
+}
+
 // Log a complaint that came in by phone or in person.
 async function handleLogComplaint(context, body, origin) {
   const { env, request } = context;
@@ -812,8 +875,8 @@ async function handleLogComplaint(context, body, origin) {
   if (!by) return json({ error: "Type your name." }, 400);
   const name = clean(body.name, 80);
   const phoneRaw = clean(body.phone, 30);
-  const action = ["coupon", "resolve", "open"].includes(body.action) ? body.action : null;
-  if (!action) return json({ error: "Pick what to do: text a coupon, mark resolved, or save as open." }, 400);
+  const action = ["coupon", "offer", "resolve", "open"].includes(body.action) ? body.action : null;
+  if (!action) return json({ error: "Pick what to do: text a coupon, leave an offer on file, mark resolved, or save as open." }, 400);
 
   let item = null, phone = null;
   if (action === "coupon") {
@@ -822,6 +885,11 @@ async function handleLogComplaint(context, body, origin) {
     phone = normalizePhone(phoneRaw);
     if (!phone) return json({ error: "Enter the guest's 10-digit mobile number to text the coupon." }, 400);
     if (body.consent !== true) return json({ error: "Check the box once the guest agrees to get the text." }, 400);
+  }
+  if (action === "offer") {
+    item = pickItem(body);
+    if (item.error) return json({ error: item.error }, 400);
+    if (!name && !phoneRaw) return json({ error: "Enter the guest's name or phone so staff can find the offer." }, 400);
   }
 
   const now = Date.now();
@@ -834,6 +902,13 @@ async function handleLogComplaint(context, body, origin) {
   ).bind(newToken(), storeKey, now, status, comment, name, phoneRaw, now, source, by,
     status === "resolved" ? now : null, status === "resolved" ? by : null, status === "resolved" ? note : null).first();
 
+  if (action === "offer") {
+    const off = await makeOfferOnFile(env, { r, offer: item.offer, by, name, phone: phoneRaw });
+    if (off.error) return json({ error: off.error }, 500);
+    await env.DB.prepare("UPDATE responses SET resolved_note = ? WHERE id = ?")
+      .bind(`Offer on file: ${off.offer}` + (note ? ". " + note : ""), r.id).run();
+    return json({ ok: true, status, offer: off });
+  }
   if (action !== "coupon") return json({ ok: true, status });
   const sent = await sendMakeRight(env, origin, { r, phone, offer: item.offer, by, consent: true });
   if (sent.error) return json({ error: sent.error }, 500);
@@ -938,6 +1013,8 @@ export async function onRequest(context) {
     if (route === "export-low") return await handleExportLow(context, body);
     if (route === "log-complaint") return await handleLogComplaint(context, body, origin);
     if (route === "send-coupon") return await handleSendCoupon(context, body, origin);
+    if (route === "offers") return await handleOffers(context, body);
+    if (route === "redeem-offer") return await handleRedeemOffer(context, body);
     if (route === "training") {
       const denied = await checkManager(env, request, body.password);
       if (denied) return denied;
