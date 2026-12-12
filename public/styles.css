@@ -59,3 +59,18 @@ a.link { display: block; text-align: center; padding: 12px 0; }
 .doc p, .doc li { color: var(--ink); }
 .doc ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .doc a { color: var(--navy); }
+/* Three-face rating */
+.faces { display: flex; gap: 10px; justify-content: center; width: 100%; }
+.face { flex: 1 1 0; max-width: 120px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px 10px;
+  background: #fff; border: 2px solid var(--line); border-radius: 14px; cursor: pointer; font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); }
+.face:hover, .face:focus-visible { border-color: var(--navy); }
+.face:active svg { transform: scale(.94); }
+.face[disabled] { opacity: .6; cursor: default; }
+.faceShown { line-height: 0; }
+/* Text-first coupon step */
+.couponStep { background: var(--surface); border: 2px dashed var(--navy); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.couponStep .offer { font-family: var(--font-display); font-size: 20px; line-height: 1.25; }
+.couponStep .stepHead { display: flex; flex-direction: column; gap: 4px; }
+.couponStep label input[type=tel] { margin-top: 6px; }
+.couponStep .stepSkip { align-self: center; }
+.couponSlot:empty { display: none; }

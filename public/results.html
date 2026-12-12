@@ -18,7 +18,7 @@
   .tile, .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
   .tile .num { font-family: var(--font-display); font-size: 30px; line-height: 1.1; }
   .tile .lbl { font-size: 13px; color: var(--muted); }
-  .bars { display: grid; grid-template-columns: 64px 1fr 44px; gap: 6px 10px; align-items: center; font-size: 14px; }
+  .bars { display: grid; grid-template-columns: 110px 1fr 44px; gap: 6px 10px; align-items: center; font-size: 14px; }
   .track { background: var(--line); border-radius: 6px; height: 14px; overflow: hidden; }
   .fill { background: var(--navy); height: 100%; }
   .scroll { overflow-x: auto; }
@@ -69,7 +69,7 @@
     <p class="small muted">Guests who checked "Also text me deals" on the survey. Anyone who replies STOP is marked opted out and must not get deals texts.</p>
 
     <h2>By day</h2>
-    <div class="card scroll"><table><thead><tr><th>Day</th><th class="n">Ratings</th><th class="n">Average</th><th class="n">4–5 stars</th></tr></thead><tbody id="daily"></tbody></table></div>
+    <div class="card scroll"><table><thead><tr><th>Day</th><th class="n">Ratings</th><th class="n">Average</th><th class="n">Loved it</th></tr></thead><tbody id="daily"></tbody></table></div>
 
     <h2>Resolved complaints</h2>
     <div class="cards" id="resolved"></div>
@@ -85,7 +85,7 @@ function el(tag, cls, text) {
   if (text !== undefined && text !== null) e.textContent = String(text);
   return e;
 }
-const starText = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+const starText = (n) => ({ 5: "😍 Loved it", 3: "😐 It was OK", 1: "🙁 Not good" }[n] || "★".repeat(n) + "☆".repeat(5 - n));
 const telHref = (phone) => "tel:" + String(phone).replace(/[^0-9+]/g, "");
 try { $("password").value = sessionStorage.getItem("mgrPw") || ""; } catch {}
 
@@ -136,8 +136,8 @@ function render(d) {
   const s = d.summary;
   $("tiles").replaceChildren(
     tile(s.ratings, "Ratings"),
-    tile(s.average === null ? "–" : s.average.toFixed(2), "Average stars"),
-    tile(s.happyShare === null ? "–" : s.happyShare + "%", "Rated 4–5 stars"),
+    tile(s.average === null ? "–" : s.average.toFixed(2), "Average (Not good 1, OK 3, Loved 5)"),
+    tile(s.happyShare === null ? "–" : s.happyShare + "%", "Loved it"),
     tile(s.googleClicks, "Google taps"),
     tile(d.open.length, "Open complaints")
   );
@@ -146,7 +146,9 @@ function render(d) {
   for (let n = 5; n >= 1; n--) {
     const track = el("div", "track"); const fill = el("div", "fill");
     fill.style.width = Math.round((s.byStar[n - 1] / max) * 100) + "%"; track.append(fill);
-    bars.push(el("div", "", n + (n === 1 ? " star" : " stars")), track, el("div", "", s.byStar[n - 1]));
+    const name = { 5: "Loved it", 3: "It was OK", 1: "Not good" }[n] || n + " stars (old)";
+    if (n % 2 === 0 && !s.byStar[n - 1]) continue; // 2 and 4 only exist from the old 5-star version
+    bars.push(el("div", "", name), track, el("div", "", s.byStar[n - 1]));
   }
   $("bars").replaceChildren(...bars);
   $("open").replaceChildren(...(d.open.length ? d.open.map((c) => complaintCard(c, true)) : [el("p", "muted", "No open complaints.")]));

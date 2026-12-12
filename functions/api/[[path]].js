@@ -24,7 +24,7 @@ const STORES = {
   },
 };
 
-const HAPPY_FROM = 4;                 // 4 and 5 stars are "happy"
+const HAPPY_FROM = 4;                 // the love face (5) is "happy"; neutral (3) and sad (1) get the make-it-right form
 const OFFER = "Free cookie on your next visit";
 const COUPON_DAYS = 30;               // coupon is valid this many days
 const COUPON_COOLDOWN_DAYS = 7;       // one coupon per phone per this many days
@@ -299,7 +299,8 @@ async function textCoupon(env, request, origin, r, phoneRaw) {
 
 const when = (ms) =>
   new Date(ms).toLocaleString("en-US", { timeZone: "America/Denver", dateStyle: "medium", timeStyle: "short" });
-const stars = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+// Ratings come from three faces: 5 = love, 3 = neutral, 1 = sad (2 and 4 are from the old 5-star version).
+const stars = (n) => ({ 5: "😍 Loved it", 3: "😐 It was OK", 1: "🙁 Not good" }[n] || "★".repeat(n) + "☆".repeat(5 - n));
 
 function complaintText(heading, r, origin) {
   const store = STORES[r.store] || { name: r.store, city: "" };
@@ -657,7 +658,7 @@ async function handleResults(context, body) {
         status: d.status,
         optedInAt: when(d.opted_in_at),
         optedOutAt: d.opted_out_at ? when(d.opted_out_at) : null,
-        source: d.source === "survey_happy" ? "Survey (4–5 stars)" : d.source === "survey_low_rating" ? "Survey (low rating)" : "Text reply",
+        source: d.source === "survey_happy" ? "Survey (loved it)" : d.source === "survey_low_rating" ? "Survey (low rating)" : "Text reply",
       })),
     },
   });

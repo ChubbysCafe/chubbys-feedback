@@ -4,9 +4,9 @@ Guest feedback survey for Chubby's, starting with a pilot at Chubby's Express in
 
 ## What it does
 
-1. A guest scans a QR code and taps 1 to 5 stars. Survey link for Lehi: `https://feedback.chubbyscafe.com/?s=lehi`
-2. **4 or 5 stars:** a large "Review us on Google" button and a free-cookie coupon code.
-3. **1 to 3 stars:** a "Let us make this right" form. Sending it posts an alert to a Google Chat space with the comment, name, phone number and a "Mark resolved" link. The guest still gets the coupon and a small Google review link.
+1. A guest scans a QR code and taps one of three faces: Loved it, It was OK, Not good (saved as 5, 3 and 1). Survey link for Lehi: `https://feedback.chubbyscafe.com/?s=lehi`
+2. **Loved it:** a large "Review us on Google" button, then "Get your free cookie by text" (phone number, optional deals checkbox). Guests who tap "No thanks, show my code" get the on-screen code instead.
+3. **It was OK or Not good:** a "Let us make this right" form. Sending it posts an alert to a Google Chat space with the comment, name, phone number and a "Mark resolved" link. The guest still gets the coupon (texted if they left a number, otherwise the text-or-code step) and a small Google review link. Every guest is offered a Google link, as Google's review policy requires.
 4. **Staff redeem coupons** at `https://feedback.chubbyscafe.com/staff` with the staff PIN. Each code works once and lasts 30 days. One coupon per phone per week.
 5. **Staff mark a complaint resolved** from the link in the alert, with the staff PIN.
 6. A complaint still open after **24 hours** is posted to a second Chat space.
