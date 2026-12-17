@@ -61,11 +61,13 @@
     </div>
     <a class="btn googleLink" id="askGoogle" href="#" target="_blank" rel="noopener">Open Google</a>
     <p class="small muted center" id="copyHint" hidden>We'll copy your words. On Google, paste them in and tap Post.</p>
+    <p class="comeBack center">Come back to this page for your free cookie.</p>
     <button class="btn alt" type="button" id="askSkip">No thanks, get my cookie</button>
   </section>
 
   <!-- 3b. Love ("ask" group): the cookie, after the Google screen -->
   <section class="screen" id="happyCookie" hidden>
+    <div class="waiting" id="cookieWaiting" hidden>🍪 Your cookie is waiting!</div>
     <div class="faceShown" id="faceCookie" aria-hidden="true"></div>
     <h1 id="cookieTitle">Here's your free cookie.</h1>
     <p class="msg ok" id="cookieNote" hidden></p>
@@ -344,7 +346,25 @@ $("askGoogle").addEventListener("click", () => {
   saveLoved();
   setTimeout(() => toCookie("Thank you! Here's your free cookie.",
     text ? "Your words are copied. If Google is open, paste them into the review box and tap Post." : ""), 300);
+  watchForReturn();
 });
+
+// After Google: if the guest was away from this page for a minute or more (writing their review),
+// greet them with a big "Your cookie is waiting!" banner when they come back.
+const AWAY_MS = 60 * 1000;
+let leftAt = 0;
+function watchForReturn() {
+  if (watchForReturn.on) return;
+  watchForReturn.on = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { leftAt = Date.now(); return; }
+    if (leftAt && Date.now() - leftAt >= AWAY_MS && !$("happyCookie").hidden) {
+      $("cookieWaiting").hidden = false;
+      $("cookieNote").hidden = true; // they've been to Google already
+      window.scrollTo(0, 0);
+    }
+  });
+}
 $("askSkip").addEventListener("click", () => { saveLoved(); toCookie("No problem! Here's your free cookie."); });
 
 $("skipBtn").addEventListener("click", () => {

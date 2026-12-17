@@ -98,3 +98,6 @@ a.link { display: block; text-align: center; padding: 12px 0; }
 #reviewText { min-height: 80px; }
 .center { text-align: center; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.comeBack { font-weight: 600; color: var(--navy); }
+.waiting { background: var(--navy); color: #fff; border-radius: 12px; padding: 18px; text-align: center;
+  font-family: var(--font-display); font-size: 26px; line-height: 1.2; }

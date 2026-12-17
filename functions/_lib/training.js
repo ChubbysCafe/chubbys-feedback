@@ -5,7 +5,7 @@ export const TRAINING_HTML = `
   <h2>1. How it works</h2>
   <ul>
     <li>Guests scan the counter sign or bag insert and tap a face: <b>Loved it</b>, <b>It was OK</b> or <b>Not good</b>.</li>
-    <li><b>Loved it</b> guests are asked first to leave a Google review. They can tap what they loved (Tasty food, Fast service, Friendly staff) to start their review, and <b>Copy &amp; open Google</b> copies their words so they just paste them in. An equally easy "No thanks, get my cookie" button is always there. The cookie screen comes next either way. Everyone else gets a "Let us make this right" form that goes to you.</li>
+    <li><b>Loved it</b> guests are asked first to leave a Google review. They can tap what they loved (Tasty food, Fast service, Friendly staff) to start their review, and <b>Copy &amp; open Google</b> copies their words so they just paste them in. Under the Google button it says to come back to the page for the cookie, and guests who were away on Google for a minute or more get a big "Your cookie is waiting!" banner when they return. An equally easy "No thanks, get my cookie" button is always there. The cookie screen comes next either way. Everyone else gets a "Let us make this right" form that goes to you.</li>
     <li>Loved it guests who get their cookie by text and haven't tapped Google yet also get a short Google review link in that text.</li>
     <li>Every guest gets a free cookie for taking the survey, by text or as an on-screen code, whatever face they tap.</li>
     <li>Guests can also check a separate box to get deals by text (up to 4 a month).</li>
