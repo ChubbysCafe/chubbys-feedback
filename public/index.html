@@ -47,7 +47,34 @@
     <button class="link" type="button" id="skipBtn">Skip this</button>
   </section>
 
-  <!-- 3a. Love: ask for the Google review, then the coupon -->
+  <!-- 3a. Love ("ask" group): Google review first. Saying no is just as easy, and the cookie comes either way. -->
+  <section class="screen" id="happyAsk" hidden>
+    <div class="faceShown" id="faceAsk" aria-hidden="true"></div>
+    <h1>Glad you loved it!</h1>
+    <p class="muted">Would you share it on Google? It helps neighbors find us.</p>
+    <p class="eitherWay">Your free cookie is on the next screen either way.</p>
+    <div class="field">
+      <span class="label" id="lovedLabel">What did you love? Tap any.</span>
+      <div class="chips" id="chips" role="group" aria-labelledby="lovedLabel"></div>
+      <label for="reviewText" class="srOnly">Your review</label>
+      <textarea id="reviewText" maxlength="1000" placeholder="Add your own words (optional)"></textarea>
+    </div>
+    <a class="btn googleLink" id="askGoogle" href="#" target="_blank" rel="noopener">Open Google</a>
+    <p class="small muted center" id="copyHint" hidden>We'll copy your words. On Google, paste them in and tap Post.</p>
+    <p class="comeBack center">Come back to this page for your free cookie.</p>
+    <button class="btn alt" type="button" id="askSkip">No thanks, get my cookie</button>
+  </section>
+
+  <!-- 3b. Love ("ask" group): the cookie, after the Google screen -->
+  <section class="screen" id="happyCookie" hidden>
+    <div class="waiting" id="cookieWaiting" hidden>🍪 Your cookie is waiting!</div>
+    <div class="faceShown" id="faceCookie" aria-hidden="true"></div>
+    <h1 id="cookieTitle">Here's your free cookie.</h1>
+    <p class="msg ok" id="cookieNote" hidden></p>
+    <div class="couponSlot"></div>
+  </section>
+
+  <!-- 3c. Love ("same" group, used during the one-week test): Google button with the coupon below -->
   <section class="screen" id="happyDone" hidden>
     <div class="faceShown" id="faceHappy" aria-hidden="true"></div>
     <h1>Thank you! One last favor?</h1>
@@ -56,7 +83,7 @@
     <div class="couponSlot"></div>
   </section>
 
-  <!-- 3b. Neutral or sad: confirmation, then the coupon -->
+  <!-- 3d. Neutral or sad: confirmation, then the coupon -->
   <section class="screen" id="unhappyDone" hidden>
     <h1 id="unhappyTitle">Your message is with the owner.</h1>
     <p class="muted" id="unhappyText">Expect a call or text within 24 hours. Thank you for giving us the chance to fix it.</p>
@@ -201,12 +228,15 @@ async function pick(rating) {
   showError($("rateError"), "");
   for (const b of $("faceButtons").children) b.disabled = true;
   try {
-    const data = await api("rating", { store: storeKey, rating, test: isTest });
+    const data = await api("rating", { store: storeKey, rating, test: isTest, flow: isTest ? params.get("flow") : undefined });
     session = { ...data, rating };
     drawFace($("faceDetails"), rating);
     drawFace($("faceHappy"), rating);
-    if (data.happy) drawCouponArea("happyDone", "step");
-    show(data.happy ? "happyDone" : "details");
+    drawFace($("faceAsk"), rating);
+    drawFace($("faceCookie"), rating);
+    if (!data.happy) show("details");
+    else if (data.flow === "same") { drawCouponArea("happyDone", "step"); show("happyDone"); }
+    else { drawCouponArea("happyCookie", "step"); show("happyAsk"); }
   } catch (err) {
     showError($("rateError"), err.message);
   } finally {
@@ -252,6 +282,90 @@ for (const a of document.querySelectorAll(".googleLink")) {
     } catch {}
   });
 }
+
+// Google screen ("ask" group): "What did you love?" chips build a starter sentence the guest can edit.
+// Tapping Google copies it, opens Google in a new tab or the Maps app, and moves this page on to the
+// cookie so it's waiting when the guest comes back. "No thanks" goes straight to the cookie.
+const LOVED = ["Tasty food", "Fast service", "Friendly staff"];
+const picked = new Set();
+let typed = false; // once the guest edits the words, chips add to them instead of rewriting them
+function sentence() {
+  const parts = LOVED.filter((x) => picked.has(x)).map((x, i) => (i ? x.toLowerCase() : x));
+  if (!parts.length) return "";
+  return (parts.length === 1 ? parts[0] : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1]) + "!";
+}
+function updateGoogleButton() {
+  const hasText = $("reviewText").value.trim().length > 0;
+  $("askGoogle").textContent = hasText ? "Copy & open Google" : "Open Google";
+  $("copyHint").hidden = !hasText;
+}
+for (const item of LOVED) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip";
+  b.textContent = item;
+  b.setAttribute("aria-pressed", "false");
+  b.addEventListener("click", () => {
+    const on = !picked.has(item);
+    if (on) picked.add(item); else picked.delete(item);
+    b.setAttribute("aria-pressed", String(on));
+    const box = $("reviewText");
+    if (!typed) box.value = sentence();
+    else if (on && !box.value.toLowerCase().includes(item.toLowerCase())) box.value = (box.value.trim() + " " + item + "!").trim();
+    updateGoogleButton();
+  });
+  $("chips").appendChild(b);
+}
+$("reviewText").addEventListener("input", () => { typed = true; updateGoogleButton(); });
+
+function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).catch(() => {}); return; }
+  } catch {}
+  const t = document.createElement("textarea");
+  t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+  document.body.appendChild(t); t.select();
+  try { document.execCommand("copy"); } catch {}
+  t.remove();
+}
+function saveLoved() {
+  if (!session || !picked.size) return;
+  try {
+    fetch("/api/loved", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ token: session.token, loved: [...picked] }) });
+  } catch {}
+}
+function toCookie(title, note) {
+  $("cookieTitle").textContent = title;
+  $("cookieNote").textContent = note || "";
+  $("cookieNote").hidden = !note;
+  show("happyCookie");
+}
+$("askGoogle").addEventListener("click", () => {
+  const text = $("reviewText").value.trim();
+  if (text) copyText(text);
+  saveLoved();
+  setTimeout(() => toCookie("Thank you! Here's your free cookie.",
+    text ? "Your words are copied. If Google is open, paste them into the review box and tap Post." : ""), 300);
+  watchForReturn();
+});
+
+// After Google: if the guest was away from this page for a minute or more (writing their review),
+// greet them with a big "Your cookie is waiting!" banner when they come back.
+const AWAY_MS = 60 * 1000;
+let leftAt = 0;
+function watchForReturn() {
+  if (watchForReturn.on) return;
+  watchForReturn.on = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { leftAt = Date.now(); return; }
+    if (leftAt && Date.now() - leftAt >= AWAY_MS && !$("happyCookie").hidden) {
+      $("cookieWaiting").hidden = false;
+      $("cookieNote").hidden = true; // they've been to Google already
+      window.scrollTo(0, 0);
+    }
+  });
+}
+$("askSkip").addEventListener("click", () => { saveLoved(); toCookie("No problem! Here's your free cookie."); });
 
 $("skipBtn").addEventListener("click", () => {
   $("unhappyTitle").textContent = "Thank you for telling us.";

@@ -5,7 +5,8 @@ export const TRAINING_HTML = `
   <h2>1. How it works</h2>
   <ul>
     <li>Guests scan the counter sign or bag insert and tap a face: <b>Loved it</b>, <b>It was OK</b> or <b>Not good</b>.</li>
-    <li><b>Loved it</b> guests get a big "Review us on Google" button. Everyone else gets a "Let us make this right" form that goes to you.</li>
+    <li><b>Loved it</b> guests are asked first to leave a Google review. They can tap what they loved (Tasty food, Fast service, Friendly staff) to start their review, and <b>Copy &amp; open Google</b> copies their words so they just paste them in. Under the Google button it says to come back to the page for the cookie, and guests who were away on Google for a minute or more get a big "Your cookie is waiting!" banner when they return. An equally easy "No thanks, get my cookie" button is always there. The cookie screen comes next either way. Everyone else gets a "Let us make this right" form that goes to you.</li>
+    <li>Loved it guests who get their cookie by text and haven't tapped Google yet also get a short Google review link in that text.</li>
     <li>Every guest gets a free cookie for taking the survey, by text or as an on-screen code, whatever face they tap.</li>
     <li>Guests can also check a separate box to get deals by text (up to 4 a month).</li>
   </ul>
@@ -76,7 +77,7 @@ export const TRAINING_HTML = `
   <h2>5. The results page</h2>
   <ul>
     <li><a href="/results" target="_blank" rel="noopener">feedback.chubbyscafe.com/results</a>, with the manager password. It shows guest names and phone numbers, so keep the password to managers.</li>
-    <li><b>Summary</b>: how many guests rated, and how many tapped Loved it. <b>Google taps</b> counts taps on the Google button, not reviews actually posted.</li>
+    <li><b>Summary</b>: how many guests rated, and how many tapped Loved it. <b>Google taps</b> counts taps on the Google button, not reviews actually posted. <b>What guests loved</b> tallies the chips guests tap. <b>Google review test</b> compares the new Google-first screen with the old one during the one-week test.</li>
     <li><b>Open complaints</b>: anything not resolved yet, oldest first. Work this list to zero. Complaints logged by a manager are tagged <b>Phone call</b> or <b>In person</b>. Use <b>+ Log a complaint</b> to add one.</li>
     <li><b>Offers on file</b>: free items waiting for a guest's next visit, with the full phone number and why the offer was given. You can redeem them here too.</li>
     <li><b>Coupons</b>: survey coupons issued, redeemed, unused and expired, plus how many make-it-right coupons were sent and redeemed.</li>

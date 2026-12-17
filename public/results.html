@@ -75,6 +75,14 @@
     <div class="tiles" id="tiles"></div>
     <div class="card"><div class="bars" id="bars"></div></div>
 
+    <h2>Google review test</h2>
+    <div class="card scroll"><table><thead><tr><th>Loved it screen</th><th class="n">Guests</th><th class="n">Google taps</th><th class="n">Tap rate</th><th class="n">Taps from text</th></tr></thead><tbody id="googleTest"></tbody></table></div>
+    <p class="small muted" id="googleTestNote"></p>
+
+    <h2>What guests loved</h2>
+    <div class="tiles" id="lovedTiles"></div>
+    <p class="small muted">From the "What did you love?" chips on the Google screen, for the period picked above. Guests can pick more than one.</p>
+
     <div class="dlRow">
       <h2>Open complaints</h2>
       <button class="btn alt dl" type="button" id="logToggle">+ Log a complaint</button>
@@ -277,6 +285,21 @@ function render(d) {
     bars.push(el("div", "", name), track, el("div", "", s.byStar[n - 1]));
   }
   $("bars").replaceChildren(...bars);
+  const lv = d.loved || { guests: 0, counts: [] };
+  $("lovedTiles").replaceChildren(tile(lv.guests, "Guests who picked any"), ...lv.counts.map((x) => tile(x.count, x.item)));
+  const g = d.googleTest;
+  if (g) {
+    const row = (name, x) => {
+      const tr = el("tr");
+      tr.append(el("td", "", name), el("td", "n", x.loved), el("td", "n", x.taps), el("td", "n", x.rate === null ? "–" : x.rate + "%"), el("td", "n", x.textTaps));
+      return tr;
+    };
+    $("googleTest").replaceChildren(row("Google first, then cookie (new)", g.ask), row("One screen, Google + cookie (old)", g.same));
+    $("googleTestNote").textContent = (g.running
+      ? "Running now: Loved it guests are split 50/50 between the two screens until " + g.ends + ". After that, everyone gets the new screen. "
+      : "Test ended " + g.ends + ". Everyone now gets the new screen. ") +
+      "Tap rate = on-screen Google taps ÷ guests. \"Taps from text\" counts taps on the Google link in the cookie text. Covers the whole test, whatever period is picked above.";
+  }
   $("open").replaceChildren(...(d.open.length ? d.open.map((c) => complaintCard(c, true)) : [el("p", "muted", "No open complaints.")]));
   $("resolved").replaceChildren(...(d.resolved.length ? d.resolved.map((c) => complaintCard(c, false)) : [el("p", "muted", "None in this period.")]));
   const c = d.coupons;

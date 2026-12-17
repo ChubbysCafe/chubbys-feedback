@@ -86,3 +86,18 @@ a.link { display: block; text-align: center; padding: 12px 0; }
 .offerTop { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
 .offerItem { font-family: var(--font-display); font-size: 20px; color: var(--navy); }
 .btn.offerBtn { width: auto; align-self: flex-start; padding: 8px 20px; min-height: 44px; font-size: 15px; }
+
+/* Google review screen: the "cookie either way" line and the two equal choices */
+.eitherWay { font-weight: 600; }
+.label { font-size: 14px; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { font: inherit; font-size: 15px; font-weight: 600; color: var(--navy); background: #fff; border: 2px solid var(--navy);
+  border-radius: 999px; min-height: 44px; padding: 0 16px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--navy); color: #fff; }
+.chip[aria-pressed="true"]::before { content: "✓ "; }
+#reviewText { min-height: 80px; }
+.center { text-align: center; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.comeBack { font-weight: 600; color: var(--navy); }
+.waiting { background: var(--navy); color: #fff; border-radius: 12px; padding: 18px; text-align: center;
+  font-family: var(--font-display); font-size: 26px; line-height: 1.2; }
