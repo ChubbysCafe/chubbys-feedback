@@ -37,6 +37,12 @@ const REDEEM_SCREEN_MINUTES = 5;      // how long the green "redeemed" screen st
 const DEALS_PER_MONTH = 4;            // most deals texts a month, stated on the checkbox
 const PIN_TRIES = 10;                 // wrong PINs allowed per 15 minutes per network
 const DAY = 24 * 60 * 60 * 1000;
+// Google review test: until this time, Loved it guests are split 50/50 between
+// "ask"  = Google review screen first ("No thanks, get my cookie" always offered), then the cookie screen
+// "same" = the earlier single screen (Google button with the cookie step below it).
+// After it ends everyone gets "ask". The results page compares the two groups.
+const GOOGLE_TEST_UNTIL = Date.parse("2026-12-25T06:59:59Z"); // end of Dec 24, 2026, Utah time
+const FLOWS = ["ask", "same"];
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS responses (
@@ -119,6 +125,9 @@ async function ensureSchema(db) {
     "ALTER TABLE coupons ADD COLUMN on_file INTEGER",     // 1 = offer kept on file for the guest's next visit (not texted)
     "ALTER TABLE coupons ADD COLUMN guest_name TEXT",
     "ALTER TABLE coupons ADD COLUMN guest_phone TEXT",
+    // Google review test: which Loved it screen the guest saw, and taps on the Google link in the coupon text.
+    "ALTER TABLE responses ADD COLUMN flow TEXT",
+    "ALTER TABLE responses ADD COLUMN google_text_clicked_at INTEGER",
   ];
   for (const sql of ADDED_LATER) {
     try {
@@ -308,9 +317,14 @@ async function textCoupon(env, request, origin, r, phoneRaw) {
   const store = STORES[coupon.store] || { name: "Chubby's", city: "" };
   const place = placeName(store);
   const until = new Date(coupon.expires_at).toLocaleDateString("en-US", { timeZone: "America/Denver", month: "short", day: "numeric" });
+  // Loved it guests who haven't tapped the on-screen Google button get a soft reminder in the same text.
+  // The link goes through our site so the tap is counted, then on to Google.
+  const googleLine = r.rating >= HAPPY_FROM && !r.google_clicked_at
+    ? ` Enjoyed your visit? A quick Google review helps a lot: ${origin}/api/g?c=${linkToken}`
+    : "";
   const sent = await sendSms(
     env, phone,
-    `${place}: your free cookie is ready. Show at the register: ${origin}/r?c=${linkToken} Exp ${until}. Reply STOP to opt out.`
+    `${place}: your free cookie is ready. Show at the register: ${origin}/r?c=${linkToken} Exp ${until}.${googleLine} Reply STOP to opt out.`
   );
   if (!sent) {
     await env.DB.prepare("UPDATE coupons SET sms_phone = NULL, sms_sent_at = NULL WHERE code = ?").bind(coupon.code).run();
@@ -385,9 +399,16 @@ async function handleRating(context, body, origin) {
   const token = newToken();
   const happy = rating >= HAPPY_FROM;
   const isTest = body.test === true ? 1 : 0;
+  // Which Loved it screen to show. Tests can pick one with &flow=ask or &flow=same.
+  let flow = null;
+  if (happy) {
+    if (isTest && FLOWS.includes(body.flow)) flow = body.flow;
+    else if (now < GOOGLE_TEST_UNTIL) flow = crypto.getRandomValues(new Uint8Array(1))[0] < 128 ? "ask" : "same";
+    else flow = "ask";
+  }
   const inserted = await env.DB.prepare(
-    "INSERT INTO responses (token, store, rating, device, created_at, status, is_test) VALUES (?, ?, ?, ?, ?, 'none', ?) RETURNING id"
-  ).bind(token, storeKey, rating, device, now, isTest).first();
+    "INSERT INTO responses (token, store, rating, device, created_at, status, is_test, flow) VALUES (?, ?, ?, ?, ?, 'none', ?, ?) RETURNING id"
+  ).bind(token, storeKey, rating, device, now, isTest, flow).first();
 
   // One coupon per phone per week: a repeat visit inside that window gets the same
   // coupon back if it is still unused, and no new one if it was already used.
@@ -414,7 +435,7 @@ async function handleRating(context, body, origin) {
   }
 
   context.waitUntil(runFollowups(env, origin).catch(() => {}));
-  return json({ token, happy, coupon, offer: OFFER, test: Boolean(isTest) }, 200, headers);
+  return json({ token, happy, flow, coupon, offer: OFFER, test: Boolean(isTest) }, 200, headers);
 }
 
 // ---- Guest: "what went wrong" form ----
@@ -632,7 +653,7 @@ async function handleResults(context, body) {
   const since = now - days * DAY;
   const db = env.DB;
 
-  const [ratings, open, resolved, coupons, deals, tests, makeRight] = await db.batch([
+  const [ratings, open, resolved, coupons, deals, tests, makeRight, googleTest] = await db.batch([
     db.prepare("SELECT rating, created_at, google_clicked_at FROM responses WHERE store = ? AND is_test = 0 AND source IS NULL AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
     db.prepare("SELECT id, token, rating, comment, name, phone, created_at, alerted_at, followup_at, source, logged_by FROM responses WHERE store = ? AND is_test = 0 AND status = 'open' ORDER BY alerted_at").bind(storeKey),
     db.prepare("SELECT id, token, rating, comment, name, phone, created_at, resolved_at, resolved_by, resolved_note, source, logged_by FROM responses WHERE store = ? AND is_test = 0 AND status = 'resolved' AND resolved_at > ? ORDER BY resolved_at DESC LIMIT 100").bind(storeKey, since),
@@ -652,6 +673,12 @@ async function handleResults(context, body) {
     db.prepare(
       "SELECT response_id, offer, sent_by, issued_at, redeemed_at, expires_at, sms_sent_at, code, on_file FROM coupons WHERE store = ? AND kind = 'make_right' AND issued_at > ? ORDER BY issued_at"
     ).bind(storeKey, now - 400 * DAY),
+    db.prepare(
+      `SELECT flow, COUNT(*) AS loved,
+              SUM(CASE WHEN google_clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS taps,
+              SUM(CASE WHEN google_text_clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS textTaps
+       FROM responses WHERE store = ? AND is_test = 0 AND source IS NULL AND flow IS NOT NULL AND created_at <= ? GROUP BY flow`
+    ).bind(storeKey, GOOGLE_TEST_UNTIL),
   ]);
   // Make-it-right coupons, grouped by complaint for the cards, and counted for the period.
   const mrByResponse = new Map();
@@ -681,7 +708,12 @@ async function handleResults(context, body) {
   }
   const c = coupons.results[0] || {};
   const store = STORES[storeKey];
+  const groups = Object.fromEntries(FLOWS.map((f) => {
+    const g = googleTest.results.find((x) => x.flow === f) || { loved: 0, taps: 0, textTaps: 0 };
+    return [f, { loved: g.loved, taps: g.taps || 0, textTaps: g.textTaps || 0, rate: g.loved ? Math.round(((g.taps || 0) / g.loved) * 100) : null }];
+  }));
   return json({
+    googleTest: { ...groups, running: now < GOOGLE_TEST_UNTIL, ends: when(GOOGLE_TEST_UNTIL) },
     store: { key: storeKey, name: store.name, city: store.city },
     days,
     summary: {
@@ -983,6 +1015,18 @@ export async function onRequest(context) {
     // because phones open links on their own to make previews.
     if (request.method === "GET" && route === "coupon") {
       return json(couponView(await couponByLink(env, url.searchParams.get("c") || "")));
+    }
+
+    // Google link from the coupon text: count the tap, then send the guest on to Google.
+    if (request.method === "GET" && route === "g") {
+      const c = await couponByLink(env, url.searchParams.get("c") || "");
+      if (c) {
+        await env.DB.prepare(
+          "UPDATE responses SET google_text_clicked_at = ? WHERE id = ? AND google_text_clicked_at IS NULL"
+        ).bind(Date.now(), c.response_id).run();
+      }
+      const store = STORES[c ? c.store : "lehi"] || STORES.lehi;
+      return Response.redirect(store.googleReviewUrl, 302);
     }
 
     if (route === "cron") {

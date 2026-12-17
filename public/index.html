@@ -47,7 +47,24 @@
     <button class="link" type="button" id="skipBtn">Skip this</button>
   </section>
 
-  <!-- 3a. Love: ask for the Google review, then the coupon -->
+  <!-- 3a. Love ("ask" group): Google review first. Saying no is just as easy, and the cookie comes either way. -->
+  <section class="screen" id="happyAsk" hidden>
+    <div class="faceShown" id="faceAsk" aria-hidden="true"></div>
+    <h1>Glad you loved it!</h1>
+    <p class="muted">Would you share it on Google? It helps neighbors find us.</p>
+    <p class="eitherWay">Your free cookie is on the next screen either way.</p>
+    <a class="btn googleLink" id="askGoogle" href="#" target="_blank" rel="noopener">Leave a Google review</a>
+    <button class="btn alt" type="button" id="askSkip">No thanks, get my cookie</button>
+  </section>
+
+  <!-- 3b. Love ("ask" group): the cookie, after the Google screen -->
+  <section class="screen" id="happyCookie" hidden>
+    <div class="faceShown" id="faceCookie" aria-hidden="true"></div>
+    <h1 id="cookieTitle">Here's your free cookie.</h1>
+    <div class="couponSlot"></div>
+  </section>
+
+  <!-- 3c. Love ("same" group, used during the one-week test): Google button with the coupon below -->
   <section class="screen" id="happyDone" hidden>
     <div class="faceShown" id="faceHappy" aria-hidden="true"></div>
     <h1>Thank you! One last favor?</h1>
@@ -56,7 +73,7 @@
     <div class="couponSlot"></div>
   </section>
 
-  <!-- 3b. Neutral or sad: confirmation, then the coupon -->
+  <!-- 3d. Neutral or sad: confirmation, then the coupon -->
   <section class="screen" id="unhappyDone" hidden>
     <h1 id="unhappyTitle">Your message is with the owner.</h1>
     <p class="muted" id="unhappyText">Expect a call or text within 24 hours. Thank you for giving us the chance to fix it.</p>
@@ -201,12 +218,15 @@ async function pick(rating) {
   showError($("rateError"), "");
   for (const b of $("faceButtons").children) b.disabled = true;
   try {
-    const data = await api("rating", { store: storeKey, rating, test: isTest });
+    const data = await api("rating", { store: storeKey, rating, test: isTest, flow: isTest ? params.get("flow") : undefined });
     session = { ...data, rating };
     drawFace($("faceDetails"), rating);
     drawFace($("faceHappy"), rating);
-    if (data.happy) drawCouponArea("happyDone", "step");
-    show(data.happy ? "happyDone" : "details");
+    drawFace($("faceAsk"), rating);
+    drawFace($("faceCookie"), rating);
+    if (!data.happy) show("details");
+    else if (data.flow === "same") { drawCouponArea("happyDone", "step"); show("happyDone"); }
+    else { drawCouponArea("happyCookie", "step"); show("happyAsk"); }
   } catch (err) {
     showError($("rateError"), err.message);
   } finally {
@@ -252,6 +272,15 @@ for (const a of document.querySelectorAll(".googleLink")) {
     } catch {}
   });
 }
+
+// Google screen ("ask" group): tapping Google opens it in a new tab or the Maps app, and this
+// page moves on to the cookie so it's waiting when the guest comes back. "No thanks" goes straight there.
+function toCookie(title) {
+  $("cookieTitle").textContent = title;
+  show("happyCookie");
+}
+$("askGoogle").addEventListener("click", () => setTimeout(() => toCookie("Thank you! Here's your free cookie."), 300));
+$("askSkip").addEventListener("click", () => toCookie("No problem! Here's your free cookie."));
 
 $("skipBtn").addEventListener("click", () => {
   $("unhappyTitle").textContent = "Thank you for telling us.";
