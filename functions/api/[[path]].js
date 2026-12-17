@@ -43,6 +43,8 @@ const DAY = 24 * 60 * 60 * 1000;
 // After it ends everyone gets "ask". The results page compares the two groups.
 const GOOGLE_TEST_UNTIL = Date.parse("2026-12-25T06:59:59Z"); // end of Dec 24, 2026, Utah time
 const FLOWS = ["ask", "same"];
+// "What did you love?" chips on the Google screen. Keep in step with LOVED in public/index.html.
+const LOVED_CHIPS = ["Tasty food", "Fast service", "Friendly staff"];
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS responses (
@@ -128,6 +130,7 @@ async function ensureSchema(db) {
     // Google review test: which Loved it screen the guest saw, and taps on the Google link in the coupon text.
     "ALTER TABLE responses ADD COLUMN flow TEXT",
     "ALTER TABLE responses ADD COLUMN google_text_clicked_at INTEGER",
+    "ALTER TABLE responses ADD COLUMN loved TEXT",        // chips the guest picked, e.g. "Tasty food|Friendly staff"
   ];
   for (const sql of ADDED_LATER) {
     try {
@@ -638,6 +641,16 @@ async function handleClick(context, body) {
   return json({ ok: true });
 }
 
+// ---- Guest picked "What did you love?" chips (saved whether or not they go on to Google) ----
+async function handleLoved(context, body) {
+  const token = clean(body.token, 64);
+  const loved = Array.isArray(body.loved) ? LOVED_CHIPS.filter((x) => body.loved.includes(x)) : [];
+  if (token && loved.length) {
+    await context.env.DB.prepare("UPDATE responses SET loved = ? WHERE token = ?").bind(loved.join("|"), token).run();
+  }
+  return json({ ok: true });
+}
+
 // ---- Owner and manager: results page ----
 const denverDay = (ms) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/Denver" }); // YYYY-MM-DD
 
@@ -654,7 +667,7 @@ async function handleResults(context, body) {
   const db = env.DB;
 
   const [ratings, open, resolved, coupons, deals, tests, makeRight, googleTest] = await db.batch([
-    db.prepare("SELECT rating, created_at, google_clicked_at FROM responses WHERE store = ? AND is_test = 0 AND source IS NULL AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
+    db.prepare("SELECT rating, created_at, google_clicked_at, loved FROM responses WHERE store = ? AND is_test = 0 AND source IS NULL AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
     db.prepare("SELECT id, token, rating, comment, name, phone, created_at, alerted_at, followup_at, source, logged_by FROM responses WHERE store = ? AND is_test = 0 AND status = 'open' ORDER BY alerted_at").bind(storeKey),
     db.prepare("SELECT id, token, rating, comment, name, phone, created_at, resolved_at, resolved_by, resolved_note, source, logged_by FROM responses WHERE store = ? AND is_test = 0 AND status = 'resolved' AND resolved_at > ? ORDER BY resolved_at DESC LIMIT 100").bind(storeKey, since),
     db.prepare(
@@ -695,8 +708,13 @@ async function handleResults(context, body) {
   const rows = ratings.results;
   const byStar = [0, 0, 0, 0, 0];
   const byDay = new Map();
-  let sum = 0, happy = 0, clicks = 0;
+  let sum = 0, happy = 0, clicks = 0, lovedAny = 0;
+  const lovedCounts = Object.fromEntries(LOVED_CHIPS.map((x) => [x, 0]));
   for (const r of rows) {
+    if (r.loved) {
+      lovedAny++;
+      for (const x of r.loved.split("|")) if (x in lovedCounts) lovedCounts[x]++;
+    }
     byStar[r.rating - 1]++;
     sum += r.rating;
     if (r.rating >= HAPPY_FROM) happy++;
@@ -714,6 +732,7 @@ async function handleResults(context, body) {
   }));
   return json({
     googleTest: { ...groups, running: now < GOOGLE_TEST_UNTIL, ends: when(GOOGLE_TEST_UNTIL) },
+    loved: { guests: lovedAny, counts: LOVED_CHIPS.map((x) => ({ item: x, count: lovedCounts[x] })) },
     store: { key: storeKey, name: store.name, city: store.city },
     days,
     summary: {
@@ -1050,6 +1069,7 @@ export async function onRequest(context) {
     if (route === "redeem") return await handleRedeem(context, body);
     if (route === "resolve") return await handleResolve(context, body);
     if (route === "click") return await handleClick(context, body);
+    if (route === "loved") return await handleLoved(context, body);
     if (route === "textme") return await handleTextMe(context, body, origin);
     if (route === "redeem-link") return await handleRedeemLink(context, body);
     if (route === "results") return await handleResults(context, body);

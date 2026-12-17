@@ -53,7 +53,14 @@
     <h1>Glad you loved it!</h1>
     <p class="muted">Would you share it on Google? It helps neighbors find us.</p>
     <p class="eitherWay">Your free cookie is on the next screen either way.</p>
-    <a class="btn googleLink" id="askGoogle" href="#" target="_blank" rel="noopener">Leave a Google review</a>
+    <div class="field">
+      <span class="label" id="lovedLabel">What did you love? Tap any.</span>
+      <div class="chips" id="chips" role="group" aria-labelledby="lovedLabel"></div>
+      <label for="reviewText" class="srOnly">Your review</label>
+      <textarea id="reviewText" maxlength="1000" placeholder="Add your own words (optional)"></textarea>
+    </div>
+    <a class="btn googleLink" id="askGoogle" href="#" target="_blank" rel="noopener">Open Google</a>
+    <p class="small muted center" id="copyHint" hidden>We'll copy your words. On Google, paste them in and tap Post.</p>
     <button class="btn alt" type="button" id="askSkip">No thanks, get my cookie</button>
   </section>
 
@@ -61,6 +68,7 @@
   <section class="screen" id="happyCookie" hidden>
     <div class="faceShown" id="faceCookie" aria-hidden="true"></div>
     <h1 id="cookieTitle">Here's your free cookie.</h1>
+    <p class="msg ok" id="cookieNote" hidden></p>
     <div class="couponSlot"></div>
   </section>
 
@@ -273,14 +281,71 @@ for (const a of document.querySelectorAll(".googleLink")) {
   });
 }
 
-// Google screen ("ask" group): tapping Google opens it in a new tab or the Maps app, and this
-// page moves on to the cookie so it's waiting when the guest comes back. "No thanks" goes straight there.
-function toCookie(title) {
+// Google screen ("ask" group): "What did you love?" chips build a starter sentence the guest can edit.
+// Tapping Google copies it, opens Google in a new tab or the Maps app, and moves this page on to the
+// cookie so it's waiting when the guest comes back. "No thanks" goes straight to the cookie.
+const LOVED = ["Tasty food", "Fast service", "Friendly staff"];
+const picked = new Set();
+let typed = false; // once the guest edits the words, chips add to them instead of rewriting them
+function sentence() {
+  const parts = LOVED.filter((x) => picked.has(x)).map((x, i) => (i ? x.toLowerCase() : x));
+  if (!parts.length) return "";
+  return (parts.length === 1 ? parts[0] : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1]) + "!";
+}
+function updateGoogleButton() {
+  const hasText = $("reviewText").value.trim().length > 0;
+  $("askGoogle").textContent = hasText ? "Copy & open Google" : "Open Google";
+  $("copyHint").hidden = !hasText;
+}
+for (const item of LOVED) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip";
+  b.textContent = item;
+  b.setAttribute("aria-pressed", "false");
+  b.addEventListener("click", () => {
+    const on = !picked.has(item);
+    if (on) picked.add(item); else picked.delete(item);
+    b.setAttribute("aria-pressed", String(on));
+    const box = $("reviewText");
+    if (!typed) box.value = sentence();
+    else if (on && !box.value.toLowerCase().includes(item.toLowerCase())) box.value = (box.value.trim() + " " + item + "!").trim();
+    updateGoogleButton();
+  });
+  $("chips").appendChild(b);
+}
+$("reviewText").addEventListener("input", () => { typed = true; updateGoogleButton(); });
+
+function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).catch(() => {}); return; }
+  } catch {}
+  const t = document.createElement("textarea");
+  t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+  document.body.appendChild(t); t.select();
+  try { document.execCommand("copy"); } catch {}
+  t.remove();
+}
+function saveLoved() {
+  if (!session || !picked.size) return;
+  try {
+    fetch("/api/loved", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ token: session.token, loved: [...picked] }) });
+  } catch {}
+}
+function toCookie(title, note) {
   $("cookieTitle").textContent = title;
+  $("cookieNote").textContent = note || "";
+  $("cookieNote").hidden = !note;
   show("happyCookie");
 }
-$("askGoogle").addEventListener("click", () => setTimeout(() => toCookie("Thank you! Here's your free cookie."), 300));
-$("askSkip").addEventListener("click", () => toCookie("No problem! Here's your free cookie."));
+$("askGoogle").addEventListener("click", () => {
+  const text = $("reviewText").value.trim();
+  if (text) copyText(text);
+  saveLoved();
+  setTimeout(() => toCookie("Thank you! Here's your free cookie.",
+    text ? "Your words are copied. If Google is open, paste them into the review box and tap Post." : ""), 300);
+});
+$("askSkip").addEventListener("click", () => { saveLoved(); toCookie("No problem! Here's your free cookie."); });
 
 $("skipBtn").addEventListener("click", () => {
   $("unhappyTitle").textContent = "Thank you for telling us.";

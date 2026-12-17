@@ -79,6 +79,10 @@
     <div class="card scroll"><table><thead><tr><th>Loved it screen</th><th class="n">Guests</th><th class="n">Google taps</th><th class="n">Tap rate</th><th class="n">Taps from text</th></tr></thead><tbody id="googleTest"></tbody></table></div>
     <p class="small muted" id="googleTestNote"></p>
 
+    <h2>What guests loved</h2>
+    <div class="tiles" id="lovedTiles"></div>
+    <p class="small muted">From the "What did you love?" chips on the Google screen, for the period picked above. Guests can pick more than one.</p>
+
     <div class="dlRow">
       <h2>Open complaints</h2>
       <button class="btn alt dl" type="button" id="logToggle">+ Log a complaint</button>
@@ -281,6 +285,8 @@ function render(d) {
     bars.push(el("div", "", name), track, el("div", "", s.byStar[n - 1]));
   }
   $("bars").replaceChildren(...bars);
+  const lv = d.loved || { guests: 0, counts: [] };
+  $("lovedTiles").replaceChildren(tile(lv.guests, "Guests who picked any"), ...lv.counts.map((x) => tile(x.count, x.item)));
   const g = d.googleTest;
   if (g) {
     const row = (name, x) => {
