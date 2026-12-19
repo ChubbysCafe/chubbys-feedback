@@ -55,6 +55,8 @@ Every 10 minutes the site checks Google reviews (through Windsor.ai) for each st
 - A new **1, 2 or 3 star** review is posted right away, marked URGENT.
 - After **9 PM** Utah time, one summary of the last 24 hours is posted (skipped on days with no reviews).
 
+Windsor.ai itself re-reads Google at most once an hour on the Standard plan, so an alert can arrive up to about an hour after the review. (On a Professional plan, set `WINDSOR_REFRESH_INTERVAL` to `15min` in the Cloudflare project.)
+
 It only reads reviews and posts to Chat; it never replies on Google. The first check after a store is switched on just notes the reviews already there, so old reviews are not replayed.
 
 To switch a store on, create an incoming webhook in that store's Chat space and add it to the Cloudflare project as a secret:
