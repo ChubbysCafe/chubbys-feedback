@@ -48,6 +48,27 @@ The Cloudflare project needs these (Settings):
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | Secrets (optional) | Twilio account details and the sending number (or a Messaging Service ID starting with MG). Texting stays off until all three are set. |
 | `CRON_KEY` | Secret | Any long random password. Put the same value in this repository's Actions secrets as `CRON_KEY`. |
 
+## Google review alerts in Chat
+
+Every 10 minutes the site checks Google reviews (through Windsor.ai) for each store that has a review Chat space set up:
+
+- A new **1, 2 or 3 star** review is posted right away, marked URGENT.
+- After **9 PM** Utah time, one summary of the last 24 hours is posted (skipped on days with no reviews).
+
+It only reads reviews and posts to Chat; it never replies on Google. The first check after a store is switched on just notes the reviews already there, so old reviews are not replayed.
+
+To switch a store on, create an incoming webhook in that store's Chat space and add it to the Cloudflare project as a secret:
+
+| Name | Kind | What it is |
+| --- | --- | --- |
+| `WINDSOR_API_KEY` | Secret | Windsor.ai API key, from the Windsor.ai account that has Google Business Profile connected. Needed once. |
+| `CHAT_WEBHOOK_REVIEWS_<STORE>` | Secret | Webhook link of the store's Chat space. Gets the daily summary, and the urgent alerts too unless the next one is set. |
+| `CHAT_WEBHOOK_REVIEWS_<STORE>_OWNER` | Secret (optional) | Webhook link of an owner-only space. When set, urgent alerts go here and not to the store space. |
+
+`<STORE>` is one of `LEHI`, `PLEASANT_GROVE`, `OREM`, `SARATOGA_SPRINGS`, `RIVERTON`, `HERRIMAN`, `SPRINGVILLE`, `PAYSON`, `VINEYARD`, `HEBER`, `TOOELE`, `ST_GEORGE`. The store list, with each store's review inbox link, is at the top of `functions/_lib/reviews.js`.
+
+To check it without posting anything, open `https://feedback.chubbyscafe.com/api/cron-reviews?dry=1` with the `x-cron-key` header (or run the "Google review alerts" workflow by hand and read its output). The 10-minute check is `.github/workflows/reviews.yml` and uses the same `CRON_KEY` as the follow-up check; GitHub sometimes runs scheduled checks a few minutes late.
+
 ## Adding a store
 
 Add it to `STORES` at the top of `functions/api/[[path]].js` with its name, city and Google review link. Its survey link is then `/?s=<key>`. Chat alerts for every store currently go to the same two spaces.

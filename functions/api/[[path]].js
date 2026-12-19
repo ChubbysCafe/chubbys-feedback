@@ -1,4 +1,5 @@
 import { TRAINING_HTML } from "../_lib/training.js";
+import { runReviewAlerts } from "../_lib/reviews.js";
 // Chubby's guest feedback: everything the pages talk to lives in this one file.
 // Cloudflare runs it for any address that starts with /api/.
 //
@@ -15,6 +16,8 @@ import { TRAINING_HTML } from "../_lib/training.js";
 //                         Messaging Service ID (starts with MG).
 //                         Twilio also sends STOP/START replies to /api/twilio-inbound so the
 //                         deals list knows who opted out (set as the number's incoming webhook).
+//   WINDSOR_API_KEY, CHAT_WEBHOOK_REVIEWS_<STORE>, CHAT_WEBHOOK_REVIEWS_<STORE>_OWNER
+//                         Google review alerts to Chat (optional). See functions/_lib/reviews.js.
 
 // ---- Stores. Add a store here to give it its own survey link (?s=<key>). ----
 const STORES = {
@@ -1052,6 +1055,19 @@ export async function onRequest(context) {
       const key = url.searchParams.get("key") || request.headers.get("x-cron-key") || "";
       if (!env.CRON_KEY || !sameText(key, String(env.CRON_KEY))) return json({ error: "Not allowed." }, 401);
       return json(await runFollowups(env, origin));
+    }
+
+    // Google review alerts to Chat, every 10 minutes (.github/workflows/reviews.yml).
+    // Add ?dry=1 to see what would be sent without posting or saving anything.
+    if (route === "cron-reviews") {
+      const key = url.searchParams.get("key") || request.headers.get("x-cron-key") || "";
+      if (!env.CRON_KEY || !sameText(key, String(env.CRON_KEY))) return json({ error: "Not allowed." }, 401);
+      try {
+        return json(await runReviewAlerts(env, postToChat, { dry: url.searchParams.get("dry") === "1" }));
+      } catch (err) {
+        console.log("Review alerts:", err && err.message ? err.message : err);
+        return json({ ok: false, error: "The review check failed. It runs again in a few minutes." }, 502);
+      }
     }
 
     if (request.method !== "POST") return json({ error: "Not found." }, 404);
