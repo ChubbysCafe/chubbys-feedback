@@ -48,6 +48,11 @@ const GOOGLE_TEST_UNTIL = Date.parse("2026-12-25T06:59:59Z"); // end of Dec 24, 
 const FLOWS = ["ask", "same"];
 // "What did you love?" chips on the Google screen. Keep in step with LOVED in public/index.html.
 const LOVED_CHIPS = ["Tasty food", "Fast service", "Friendly staff"];
+// Where a guest came from, set by &via= in the survey link. Anything else (old signs, bag inserts,
+// typed links) is saved as NULL and counted as "Other QR codes and links".
+//   nfc   = NFC tag in the table sticker:  /?s=lehi&via=nfc
+//   table = QR code on the table sticker:  /?s=lehi&via=table
+const VIAS = { nfc: "NFC tap (table sticker)", table: "QR scan (table sticker)" };
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS responses (
@@ -134,6 +139,7 @@ async function ensureSchema(db) {
     "ALTER TABLE responses ADD COLUMN flow TEXT",
     "ALTER TABLE responses ADD COLUMN google_text_clicked_at INTEGER",
     "ALTER TABLE responses ADD COLUMN loved TEXT",        // chips the guest picked, e.g. "Tasty food|Friendly staff"
+    "ALTER TABLE responses ADD COLUMN via TEXT",          // how the guest reached the survey: 'nfc', 'table' or NULL (see VIAS)
   ];
   for (const sql of ADDED_LATER) {
     try {
@@ -412,9 +418,10 @@ async function handleRating(context, body, origin) {
     else if (now < GOOGLE_TEST_UNTIL) flow = crypto.getRandomValues(new Uint8Array(1))[0] < 128 ? "ask" : "same";
     else flow = "ask";
   }
+  const via = Object.hasOwn(VIAS, body.via) ? body.via : null;
   const inserted = await env.DB.prepare(
-    "INSERT INTO responses (token, store, rating, device, created_at, status, is_test, flow) VALUES (?, ?, ?, ?, ?, 'none', ?, ?) RETURNING id"
-  ).bind(token, storeKey, rating, device, now, isTest, flow).first();
+    "INSERT INTO responses (token, store, rating, device, created_at, status, is_test, flow, via) VALUES (?, ?, ?, ?, ?, 'none', ?, ?, ?) RETURNING id"
+  ).bind(token, storeKey, rating, device, now, isTest, flow, via).first();
 
   // One coupon per phone per week: a repeat visit inside that window gets the same
   // coupon back if it is still unused, and no new one if it was already used.
@@ -670,7 +677,7 @@ async function handleResults(context, body) {
   const db = env.DB;
 
   const [ratings, open, resolved, coupons, deals, tests, makeRight, googleTest] = await db.batch([
-    db.prepare("SELECT rating, created_at, google_clicked_at, loved FROM responses WHERE store = ? AND is_test = 0 AND source IS NULL AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
+    db.prepare("SELECT rating, created_at, google_clicked_at, loved, via FROM responses WHERE store = ? AND is_test = 0 AND source IS NULL AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
     db.prepare("SELECT id, token, rating, comment, name, phone, created_at, alerted_at, followup_at, source, logged_by FROM responses WHERE store = ? AND is_test = 0 AND status = 'open' ORDER BY alerted_at").bind(storeKey),
     db.prepare("SELECT id, token, rating, comment, name, phone, created_at, resolved_at, resolved_by, resolved_note, source, logged_by FROM responses WHERE store = ? AND is_test = 0 AND status = 'resolved' AND resolved_at > ? ORDER BY resolved_at DESC LIMIT 100").bind(storeKey, since),
     db.prepare(
@@ -713,7 +720,12 @@ async function handleResults(context, body) {
   const byDay = new Map();
   let sum = 0, happy = 0, clicks = 0, lovedAny = 0;
   const lovedCounts = Object.fromEntries(LOVED_CHIPS.map((x) => [x, 0]));
+  const viaCounts = Object.fromEntries([...Object.keys(VIAS), "other"].map((k) => [k, { ratings: 0, loved: 0, taps: 0 }]));
   for (const r of rows) {
+    const v = viaCounts[Object.hasOwn(VIAS, r.via) ? r.via : "other"];
+    v.ratings++;
+    if (r.rating >= HAPPY_FROM) v.loved++;
+    if (r.google_clicked_at) v.taps++;
     if (r.loved) {
       lovedAny++;
       for (const x of r.loved.split("|")) if (x in lovedCounts) lovedCounts[x]++;
@@ -735,6 +747,7 @@ async function handleResults(context, body) {
   }));
   return json({
     googleTest: { ...groups, running: now < GOOGLE_TEST_UNTIL, ends: when(GOOGLE_TEST_UNTIL) },
+    via: Object.entries(viaCounts).map(([k, v]) => ({ key: k, label: VIAS[k] || "Other QR codes and links", ...v })),
     loved: { guests: lovedAny, counts: LOVED_CHIPS.map((x) => ({ item: x, count: lovedCounts[x] })) },
     store: { key: storeKey, name: store.name, city: store.city },
     days,
