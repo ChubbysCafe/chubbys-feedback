@@ -52,6 +52,16 @@
   details.send summary { cursor: pointer; font-weight: 700; color: var(--navy); }
   details.send[open] { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
   .resolveHead { margin-top: 4px; }
+  /* Folding sections: closed when the page opens; tap the header to open. */
+  details.sec { border-top: 1px solid var(--line); margin-top: 6px; }
+  details.sec > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 12px 0 6px; }
+  details.sec > summary::-webkit-details-marker { display: none; }
+  details.sec > summary h2 { margin: 0; flex: 1; }
+  details.sec > summary .cnt { color: var(--muted, #6b7280); font-size: 15px; font-weight: 700; }
+  details.sec > summary::after { content: "\25BE"; font-size: 20px; color: var(--navy); transition: transform .15s; }
+  details.sec[open] > summary::after { transform: rotate(180deg); }
+  details.sec > .body { display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px; }
+  details.sec > .body > .dlRow { margin-top: 0; }
 </style>
 </head>
 <body>
@@ -74,18 +84,6 @@
     <h2>Summary</h2>
     <div class="tiles" id="tiles"></div>
     <div class="card"><div class="bars" id="bars"></div></div>
-
-    <h2>How guests got here</h2>
-    <div class="card scroll"><table><thead><tr><th>Way in</th><th class="n">Ratings</th><th class="n">Loved it</th><th class="n">Google taps</th></tr></thead><tbody id="viaTable"></tbody></table></div>
-    <p class="small muted">For the period picked above. The table sticker's NFC tag and QR code each have their own link; older signs, bag inserts and typed links count as "Other".</p>
-
-    <h2>Google review test</h2>
-    <div class="card scroll"><table><thead><tr><th>Loved it screen</th><th class="n">Guests</th><th class="n">Google taps</th><th class="n">Tap rate</th><th class="n">Taps from text</th></tr></thead><tbody id="googleTest"></tbody></table></div>
-    <p class="small muted" id="googleTestNote"></p>
-
-    <h2>What guests loved</h2>
-    <div class="tiles" id="lovedTiles"></div>
-    <p class="small muted">From the "What did you love?" chips on the Google screen, for the period picked above. Guests can pick more than one. Picks are for this page only; nothing is copied to Google.</p>
 
     <div class="dlRow">
       <h2>Open complaints</h2>
@@ -113,31 +111,68 @@
     </form>
     <div class="cards" id="open"></div>
 
-    <h2>Offers on file</h2>
+    <details class="sec">
+      <summary><h2>How guests got here</h2><span class="cnt" id="cntVia"></span></summary>
+      <div class="body">
+    <div class="card scroll"><table><thead><tr><th>Way in</th><th class="n">Ratings</th><th class="n">Loved it</th><th class="n">Google</th></tr></thead><tbody id="viaTable"></tbody></table></div>
+    <p class="small muted">For the period picked above. The table sticker's NFC tag and QR code each have their own link; older signs, bag inserts and typed links count as "Other".</p>
+      </div>
+    </details>
+
+    <details class="sec">
+      <summary><h2>What guests loved</h2><span class="cnt" id="cntLoved"></span></summary>
+      <div class="body">
+    <div class="tiles" id="lovedTiles"></div>
+    <p class="small muted">From the "What did you love?" chips on the Google screen, for the period picked above. Guests can pick more than one. Picks are for this page only; nothing is copied to Google.</p>
+      </div>
+    </details>
+
+
+    <details class="sec">
+      <summary><h2>Offers on file</h2></summary>
+      <div class="body">
     <p class="small muted">Waiting for the guest's next visit. Cashiers see these on the <a href="/staff">staff page</a> (staff PIN) with only the last 4 digits of the phone.</p>
     <div id="offersBox"></div>
+      </div>
+    </details>
 
-    <h2>Coupons</h2>
+    <details class="sec">
+      <summary><h2>Coupons</h2><span class="cnt" id="cntCoupons"></span></summary>
+      <div class="body">
     <div class="tiles" id="coupons"></div>
     <div class="tiles" id="mrTiles"></div>
+      </div>
+    </details>
 
-    <h2>Deals text list</h2>
+    <details class="sec">
+      <summary><h2>Deals text list</h2><span class="cnt" id="cntDeals"></span></summary>
+      <div class="body">
     <div class="tiles" id="dealsTiles"></div>
     <div class="card scroll"><table><thead><tr><th>Phone</th><th>Status</th><th>Signed up</th><th>From</th></tr></thead><tbody id="dealsList"></tbody></table></div>
     <p class="small muted">Guests who checked "Also text me deals" on the survey. Anyone who replies STOP is marked opted out and must not get deals texts.</p>
+      </div>
+    </details>
 
-    <h2>By day</h2>
+    <details class="sec">
+      <summary><h2>By day</h2><span class="cnt" id="cntDaily"></span></summary>
+      <div class="body">
     <div class="card scroll"><table><thead><tr><th>Day</th><th class="n">Ratings</th><th class="n">Average</th><th class="n">Loved it</th></tr></thead><tbody id="daily"></tbody></table></div>
+      </div>
+    </details>
 
-    <div class="dlRow">
-      <h2>Resolved complaints</h2>
-      <button class="btn alt dl" type="button" id="downloadLow">Download low ratings (all time)</button>
-    </div>
+    <details class="sec">
+      <summary><h2>Resolved complaints</h2><span class="cnt" id="cntResolved"></span></summary>
+      <div class="body">
+    <div class="dlRow"><button class="btn alt dl" type="button" id="downloadLow">Download low ratings (all time)</button></div>
     <p class="msg bad" id="dlMsg" role="alert" hidden></p>
     <div class="cards" id="resolved"></div>
     <p class="small muted">"Google taps" counts guests who tapped a Google review link. It cannot show whether they posted a review. Counting started when this page was added.</p>
+      </div>
+    </details>
 
-    <h2>Test data</h2>
+    <details class="sec">
+      <summary><h2>Test data</h2><span class="cnt" id="cntTest"></span></summary>
+      <div class="body">
     <div class="testBox">
       <p class="small" id="testSummary"></p>
       <div class="row">
@@ -147,6 +182,8 @@
       <p class="msg" id="testMsg" role="status" hidden></p>
       <p class="small muted">Ratings made from the test link send real texts but skip Google Chat alerts and stay out of every number above. Deleting removes only test data, never real guests.</p>
     </div>
+      </div>
+    </details>
   </div>
 </main>
 <script src="offers.js"></script>
@@ -296,19 +333,6 @@ function render(d) {
     tr.append(el("td", "", v.label), el("td", "n", v.ratings), el("td", "n", v.loved), el("td", "n", v.taps));
     return tr;
   }));
-  const g = d.googleTest;
-  if (g) {
-    const row = (name, x) => {
-      const tr = el("tr");
-      tr.append(el("td", "", name), el("td", "n", x.loved), el("td", "n", x.taps), el("td", "n", x.rate === null ? "–" : x.rate + "%"), el("td", "n", x.textTaps));
-      return tr;
-    };
-    $("googleTest").replaceChildren(row("Google first, then cookie (new)", g.ask), row("One screen, Google + cookie (old)", g.same));
-    $("googleTestNote").textContent = (g.running
-      ? "Running now: Loved it guests are split 50/50 between the two screens until " + g.ends + ". After that, everyone gets the new screen. "
-      : "Test ended " + g.ends + ". Everyone now gets the new screen. ") +
-      "Tap rate = on-screen Google taps ÷ guests. \"Taps from text\" counts taps on the Google link in the cookie text. Covers the whole test, whatever period is picked above.";
-  }
   $("open").replaceChildren(...(d.open.length ? d.open.map((c) => complaintCard(c, true)) : [el("p", "muted", "No open complaints.")]));
   $("resolved").replaceChildren(...(d.resolved.length ? d.resolved.map((c) => complaintCard(c, false)) : [el("p", "muted", "None in this period.")]));
   const c = d.coupons;
@@ -338,6 +362,17 @@ function render(d) {
   $("deleteTests").disabled = !testTotal;
   $("deleteTests").textContent = "Delete test data";
   confirmArmed = false;
+  // Counts shown in the folded section headers.
+  const cnt = (id, text) => { $(id).textContent = text; };
+  const viaTotal = (d.via || []).reduce((a, v) => a + v.ratings, 0);
+  const nfc = (d.via || []).find((v) => v.key === "nfc");
+  cnt("cntVia", viaTotal ? (nfc ? nfc.ratings : 0) + " by NFC" : "");
+  cnt("cntLoved", lv.guests ? lv.guests + " guests" : "");
+  cnt("cntCoupons", (c.issued || 0) + " issued");
+  cnt("cntDeals", (dl.subscribed || 0) + " signed up");
+  cnt("cntDaily", d.daily.length + (d.daily.length === 1 ? " day" : " days"));
+  cnt("cntResolved", String(d.resolved.length));
+  cnt("cntTest", testTotal ? testTotal + " items" : "");
   $("signedIn").hidden = false;
   offersUi.load().catch(() => {});
 }

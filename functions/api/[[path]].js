@@ -52,7 +52,7 @@ const LOVED_CHIPS = ["Tasty food", "Fast service", "Friendly staff"];
 // typed links) is saved as NULL and counted as "Other QR codes and links".
 //   nfc   = NFC tag in the table sticker:  /?s=lehi&via=nfc
 //   table = QR code on the table sticker:  /?s=lehi&via=table
-const VIAS = { nfc: "NFC tap (table sticker)", table: "QR scan (table sticker)" };
+const VIAS = { nfc: "Sticker NFC tap", table: "Sticker QR scan" };
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS responses (
@@ -747,7 +747,7 @@ async function handleResults(context, body) {
   }));
   return json({
     googleTest: { ...groups, running: now < GOOGLE_TEST_UNTIL, ends: when(GOOGLE_TEST_UNTIL) },
-    via: Object.entries(viaCounts).map(([k, v]) => ({ key: k, label: VIAS[k] || "Other QR codes and links", ...v })),
+    via: Object.entries(viaCounts).map(([k, v]) => ({ key: k, label: VIAS[k] || "Other QR / links", ...v })),
     loved: { guests: lovedAny, counts: LOVED_CHIPS.map((x) => ({ item: x, count: lovedCounts[x] })) },
     store: { key: storeKey, name: store.name, city: store.city },
     days,

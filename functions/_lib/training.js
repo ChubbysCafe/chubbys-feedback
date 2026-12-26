@@ -77,7 +77,7 @@ export const TRAINING_HTML = `
   <h2>5. The results page</h2>
   <ul>
     <li><a href="/results" target="_blank" rel="noopener">feedback.chubbyscafe.com/results</a>, with the manager password. It shows guest names and phone numbers, so keep the password to managers.</li>
-    <li><b>Summary</b>: how many guests rated, and how many tapped Loved it. <b>Google taps</b> counts taps on the Google button, not reviews actually posted. <b>How guests got here</b> splits ratings by NFC tap, table sticker QR, and other QR codes and links. <b>What guests loved</b> tallies the chips guests tap. <b>Google review test</b> compares the new Google-first screen with the old one during the one-week test.</li>
+    <li><b>Summary</b>: how many guests rated, and how many tapped Loved it. <b>Google taps</b> counts taps on the Google button, not reviews actually posted. Sections below Summary and Open complaints are folded; tap a header to open it. <b>How guests got here</b> splits ratings by NFC tap, table sticker QR, and other QR codes and links. <b>What guests loved</b> tallies the chips guests tap.</li>
     <li><b>Open complaints</b>: anything not resolved yet, oldest first. Work this list to zero. Complaints logged by a manager are tagged <b>Phone call</b> or <b>In person</b>. Use <b>+ Log a complaint</b> to add one.</li>
     <li><b>Offers on file</b>: free items waiting for a guest's next visit, with the full phone number and why the offer was given. You can redeem them here too.</li>
     <li><b>Coupons</b>: survey coupons issued, redeemed, unused and expired, plus how many make-it-right coupons were sent and redeemed.</li>
