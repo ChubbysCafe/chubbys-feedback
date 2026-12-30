@@ -109,6 +109,10 @@ async function fetchReviews(env) {
   url.searchParams.set("api_key", env.WINDSOR_API_KEY);
   url.searchParams.set("fields", FIELDS.join(","));
   url.searchParams.set("date_preset", `last_${LOOK_BACK_DAYS}dT`);
+  // Without these Windsor.ai re-reads Google only every 6 hours. One hour is the
+  // shortest the Standard plan allows (Professional allows "15min").
+  url.searchParams.set("refresh_since", "3d");
+  url.searchParams.set("refresh_interval", env.WINDSOR_REFRESH_INTERVAL || "1h");
   const res = await fetch(url, { signal: AbortSignal.timeout(25000) });
   if (!res.ok) throw new Error(`Windsor.ai answered ${res.status}`);
   const body = await res.json();
