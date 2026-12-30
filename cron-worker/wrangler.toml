@@ -1,0 +1,8 @@
+# Only needed if you deploy from a computer with `npx wrangler deploy` (run inside this folder).
+# The dashboard steps in README.md do the same thing without it.
+name = "chubbys-feedback-clock"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["*/10 * * * *"]

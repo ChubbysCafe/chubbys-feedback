@@ -36,6 +36,8 @@ const URGENT_UP_TO = 3;        // 1-3 stars are posted right away
 const SUMMARY_HOUR = 21;       // daily summary goes out after 9 PM Utah time
 const LOOK_BACK_DAYS = 7;      // only reviews newer than this can be "new"
 const MAX_ALERTS_PER_RUN = 5;  // per store, so one bad day can't flood a space
+const MAX_POSTS_PER_RUN = 30;  // all stores together. Cloudflare's free plan allows 50 outside
+                               // calls per run; anything over this goes out on the next run.
 const TIME_ZONE = "America/Denver";
 const STARS = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 };
 const FIELDS = ["location_id", "review_id", "review_reviewer", "review_star_rating", "review_create_time", "review_comment", "review_reply_comment"];
@@ -104,7 +106,7 @@ function summaryText(store, rows) {
   ].filter(Boolean).join("\n\n");
 }
 
-async function fetchReviews(env) {
+async function fetchReviews(env, now) {
   const url = new URL(`${env.WINDSOR_API_BASE || "https://connectors.windsor.ai"}/google_my_business`);
   url.searchParams.set("api_key", env.WINDSOR_API_KEY);
   url.searchParams.set("fields", FIELDS.join(","));
@@ -121,7 +123,7 @@ async function fetchReviews(env) {
     if (body && body.status === "pending") return null; // report still being built; the next run picks it up
     throw new Error("Windsor.ai sent no review rows");
   }
-  const cut = Date.now() - LOOK_BACK_DAYS * DAY;
+  const cut = now - LOOK_BACK_DAYS * DAY;
   const seen = new Set();
   return rows
     .map((r) => ({ ...r, stars: STARS[r.review_star_rating] || 0 }))
@@ -139,11 +141,12 @@ export async function runReviewAlerts(env, postToChat, { dry = false, now = Date
 
   const db = env.DB;
   await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
-  const all = await fetchReviews(env);
+  const all = await fetchReviews(env, now);
   if (!all) return { ok: true, pending: true };
 
   const { day, hour } = utahParts(now);
   const report = [];
+  let postsLeft = MAX_POSTS_PER_RUN;
   for (const store of stores) {
     const rows = all.filter((r) => r.location_id === store.locationId)
       .sort((a, b) => Date.parse(a.review_create_time) - Date.parse(b.review_create_time));
@@ -165,10 +168,11 @@ export async function runReviewAlerts(env, postToChat, { dry = false, now = Date
       let sent = 0;
       for (const r of fresh) {
         if (r.stars > URGENT_UP_TO) { if (!dry) await save(r, null).run(); continue; }
-        if (sent >= MAX_ALERTS_PER_RUN) continue; // left for the next run
+        if (sent >= MAX_ALERTS_PER_RUN || (!dry && postsLeft <= 0)) continue; // left for the next run
         sent++;
         if (dry) { out.alerts++; continue; }
         // Saved only once Chat has it, so a failed post is tried again next run.
+        postsLeft--;
         if (await postToChat(store.owner || store.space, alertText(store, r))) {
           await save(r, now).run();
           out.alerts++;
@@ -181,7 +185,11 @@ export async function runReviewAlerts(env, postToChat, { dry = false, now = Date
       if (!done) {
         const last24 = rows.filter((r) => Date.parse(r.review_create_time) >= now - DAY);
         // A day with no reviews is marked done without posting, to keep the space quiet.
-        const ok = dry || !last24.length || (await postToChat(store.space, summaryText(store, last24)));
+        let ok = dry || !last24.length;
+        if (!ok && postsLeft > 0) {
+          postsLeft--;
+          ok = await postToChat(store.space, summaryText(store, last24));
+        }
         if (ok) {
           out.summary = last24.length > 0;
           if (!dry) await db.prepare("INSERT OR IGNORE INTO review_daily (store, day, sent_at, reviews) VALUES (?, ?, ?, ?)").bind(store.key, day, now, last24.length).run();
