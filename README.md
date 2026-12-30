@@ -69,7 +69,19 @@ To switch a store on, create an incoming webhook in that store's Chat space and 
 
 `<STORE>` is one of `LEHI`, `PLEASANT_GROVE`, `OREM`, `SARATOGA_SPRINGS`, `RIVERTON`, `HERRIMAN`, `SPRINGVILLE`, `PAYSON`, `VINEYARD`, `HEBER`, `TOOELE`, `ST_GEORGE`. The store list, with each store's review inbox link, is at the top of `functions/_lib/reviews.js`.
 
-To check it without posting anything, open `https://feedback.chubbyscafe.com/api/cron-reviews?dry=1` with the `x-cron-key` header (or run the "Google review alerts" workflow by hand and read its output). The 10-minute check is `.github/workflows/reviews.yml` and uses the same `CRON_KEY` as the follow-up check; GitHub sometimes runs scheduled checks a few minutes late.
+To check it without posting anything, open `https://feedback.chubbyscafe.com/api/cron-reviews?dry=1` with the `x-cron-key` header (or run the "Google review alerts" workflow by hand and read its output). The 10-minute check is run by the clock Worker below. At most 30 Chat messages go out per check across all stores; anything over that goes out on the next one.
+
+## The clock (set up once in Cloudflare)
+
+The site cannot start its own timed jobs, so a small scheduled Worker (`cron-worker/index.js`) calls it: every 10 minutes for Google review alerts, and once an hour for the 24-hour complaint follow-up. GitHub's scheduler did this before but was running 4 to 10 hours apart; its two workflows are still there as a backup and can also be run by hand. Running a check twice does no harm.
+
+Set-up, in the Cloudflare dashboard:
+
+1. **Workers & Pages > Create > Worker** (start from "Hello World"). Name it `chubbys-feedback-clock` and deploy.
+2. **Edit code**: replace everything with the contents of `cron-worker/index.js`, then **Deploy**.
+3. **Settings > Variables and Secrets > Add**: type **Secret**, name `CRON_KEY`, value the same as `CRON_KEY` in the feedback site's project.
+4. **Settings > Trigger Events > Add > Cron Triggers**: `*/10 * * * *`.
+5. To check it: **Logs** (turn on if asked), wait for the next 10-minute mark, and look for a line starting `/api/cron-reviews 200`. A `401` means the two `CRON_KEY` values differ. If the line says `failed`, add a variable `SITE` with the site's `pages.dev` address and deploy again.
 
 ## Adding a store
 
