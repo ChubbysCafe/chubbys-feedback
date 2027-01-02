@@ -122,8 +122,12 @@
     <details class="sec">
       <summary><h2>What guests loved</h2><span class="cnt" id="cntLoved"></span></summary>
       <div class="body">
-    <div class="tiles" id="lovedTiles"></div>
-    <p class="small muted">From the "What did you love?" chips on the Google screen, for the period picked above. Guests can pick more than one. Picks are for this page only; nothing is copied to Google.</p>
+    <div id="lovedNotes"></div>
+    <p class="small muted">What Loved it guests typed in "What did you love?" on the Google screen, newest first, for the period picked above. The box is optional; their words are also copied for them to paste into Google if they tap the Google button.</p>
+    <div id="lovedOld" hidden>
+      <p class="small muted">Older answers from the tap choices (used until Jan 2027):</p>
+      <div class="tiles" id="lovedTiles"></div>
+    </div>
       </div>
     </details>
 
@@ -326,7 +330,14 @@ function render(d) {
     bars.push(el("div", "", name), track, el("div", "", s.byStar[n - 1]));
   }
   $("bars").replaceChildren(...bars);
-  const lv = d.loved || { guests: 0, counts: [] };
+  const lv = d.loved || { guests: 0, counts: [], notes: [] };
+  const notes = lv.notes || [];
+  $("lovedNotes").replaceChildren(...(notes.length ? notes.map((x) => {
+    const c = el("div", "card");
+    c.append(el("p", "", x.text), el("p", "small muted", x.at + (x.google ? " · tapped Google" : "")));
+    return c;
+  }) : [el("p", "muted", "No typed answers yet for this period.")]));
+  $("lovedOld").hidden = !lv.guests;
   $("lovedTiles").replaceChildren(tile(lv.guests, "Guests who picked any"), ...lv.counts.map((x) => tile(x.count, x.item)));
   $("viaTable").replaceChildren(...(d.via || []).map((v) => {
     const tr = el("tr");
@@ -367,7 +378,7 @@ function render(d) {
   const viaTotal = (d.via || []).reduce((a, v) => a + v.ratings, 0);
   const nfc = (d.via || []).find((v) => v.key === "nfc");
   cnt("cntVia", viaTotal ? (nfc ? nfc.ratings : 0) + " by NFC" : "");
-  cnt("cntLoved", lv.guests ? lv.guests + " guests" : "");
+  cnt("cntLoved", notes.length ? notes.length + " answers" : "");
   cnt("cntCoupons", (c.issued || 0) + " issued");
   cnt("cntDeals", (dl.subscribed || 0) + " signed up");
   cnt("cntDaily", d.daily.length + (d.daily.length === 1 ? " day" : " days"));

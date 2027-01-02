@@ -97,6 +97,8 @@ a.link { display: block; text-align: center; padding: 12px 0; }
 .chip[aria-pressed="true"]::before { content: "✓ "; }
 .center { text-align: center; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.btn.googleBig { min-height: 82px; font-size: 21px; gap: 12px; line-height: 1.2; padding: 10px 18px; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+.gIcon { width: 34px; height: 34px; flex: none; background: #fff; border-radius: 50%; padding: 5px; }
 .comeBack { font-weight: 600; color: var(--navy); }
 .waiting { background: var(--navy); color: #fff; border-radius: 12px; padding: 18px; text-align: center;
   font-family: var(--font-display); font-size: 26px; line-height: 1.2; }
