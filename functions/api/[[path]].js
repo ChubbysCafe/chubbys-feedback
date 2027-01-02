@@ -46,7 +46,7 @@ const DAY = 24 * 60 * 60 * 1000;
 // After it ends everyone gets "ask". The results page compares the two groups.
 const GOOGLE_TEST_UNTIL = Date.parse("2026-12-25T06:59:59Z"); // end of Dec 24, 2026, Utah time
 const FLOWS = ["ask", "same"];
-// "What did you love?" chips on the Google screen. Keep in step with LOVED in public/index.html.
+// Old "What did you love?" chips (replaced by a typed box, Jan 2027). Kept so older answers still count.
 const LOVED_CHIPS = ["Tasty food", "Fast service", "Friendly staff"];
 // Where a guest came from, set by &via= in the survey link. Anything else (old signs, bag inserts,
 // typed links) is saved as NULL and counted as "Other QR codes and links".
@@ -139,7 +139,8 @@ async function ensureSchema(db) {
     "ALTER TABLE responses ADD COLUMN flow TEXT",
     "ALTER TABLE responses ADD COLUMN google_text_clicked_at INTEGER",
     "ALTER TABLE responses ADD COLUMN loved TEXT",        // chips the guest picked, e.g. "Tasty food|Friendly staff"
-    "ALTER TABLE responses ADD COLUMN via TEXT",          // how the guest reached the survey: 'nfc', 'table' or NULL (see VIAS)
+    "ALTER TABLE responses ADD COLUMN via TEXT",
+    "ALTER TABLE responses ADD COLUMN loved_text TEXT",   // what the guest typed in "What did you love?" (Jan 2027)          // how the guest reached the survey: 'nfc', 'table' or NULL (see VIAS)
   ];
   for (const sql of ADDED_LATER) {
     try {
@@ -651,12 +652,12 @@ async function handleClick(context, body) {
   return json({ ok: true });
 }
 
-// ---- Guest picked "What did you love?" chips (saved whether or not they go on to Google) ----
+// ---- Guest typed "What did you love?" (saved whether or not they go on to Google) ----
 async function handleLoved(context, body) {
   const token = clean(body.token, 64);
-  const loved = Array.isArray(body.loved) ? LOVED_CHIPS.filter((x) => body.loved.includes(x)) : [];
-  if (token && loved.length) {
-    await context.env.DB.prepare("UPDATE responses SET loved = ? WHERE token = ?").bind(loved.join("|"), token).run();
+  const text = clean(body.lovedText, 500);
+  if (token && text) {
+    await context.env.DB.prepare("UPDATE responses SET loved_text = ? WHERE token = ?").bind(text, token).run();
   }
   return json({ ok: true });
 }
@@ -677,7 +678,7 @@ async function handleResults(context, body) {
   const db = env.DB;
 
   const [ratings, open, resolved, coupons, deals, tests, makeRight, googleTest] = await db.batch([
-    db.prepare("SELECT rating, created_at, google_clicked_at, loved, via FROM responses WHERE store = ? AND is_test = 0 AND source IS NULL AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
+    db.prepare("SELECT rating, created_at, google_clicked_at, loved, loved_text, via FROM responses WHERE store = ? AND is_test = 0 AND source IS NULL AND created_at > ? ORDER BY created_at LIMIT 20000").bind(storeKey, since),
     db.prepare("SELECT id, token, rating, comment, name, phone, created_at, alerted_at, followup_at, source, logged_by FROM responses WHERE store = ? AND is_test = 0 AND status = 'open' ORDER BY alerted_at").bind(storeKey),
     db.prepare("SELECT id, token, rating, comment, name, phone, created_at, resolved_at, resolved_by, resolved_note, source, logged_by FROM responses WHERE store = ? AND is_test = 0 AND status = 'resolved' AND resolved_at > ? ORDER BY resolved_at DESC LIMIT 100").bind(storeKey, since),
     db.prepare(
@@ -719,6 +720,7 @@ async function handleResults(context, body) {
   const byStar = [0, 0, 0, 0, 0];
   const byDay = new Map();
   let sum = 0, happy = 0, clicks = 0, lovedAny = 0;
+  const lovedNotes = [];
   const lovedCounts = Object.fromEntries(LOVED_CHIPS.map((x) => [x, 0]));
   const viaCounts = Object.fromEntries([...Object.keys(VIAS), "other"].map((k) => [k, { ratings: 0, loved: 0, taps: 0 }]));
   for (const r of rows) {
@@ -726,6 +728,7 @@ async function handleResults(context, body) {
     v.ratings++;
     if (r.rating >= HAPPY_FROM) v.loved++;
     if (r.google_clicked_at) v.taps++;
+    if (r.loved_text) lovedNotes.push({ text: r.loved_text, at: when(r.created_at), google: Boolean(r.google_clicked_at) });
     if (r.loved) {
       lovedAny++;
       for (const x of r.loved.split("|")) if (x in lovedCounts) lovedCounts[x]++;
@@ -748,7 +751,7 @@ async function handleResults(context, body) {
   return json({
     googleTest: { ...groups, running: now < GOOGLE_TEST_UNTIL, ends: when(GOOGLE_TEST_UNTIL) },
     via: Object.entries(viaCounts).map(([k, v]) => ({ key: k, label: VIAS[k] || "Other QR / links", ...v })),
-    loved: { guests: lovedAny, counts: LOVED_CHIPS.map((x) => ({ item: x, count: lovedCounts[x] })) },
+    loved: { guests: lovedAny, counts: LOVED_CHIPS.map((x) => ({ item: x, count: lovedCounts[x] })), notes: lovedNotes.reverse().slice(0, 200) },
     store: { key: storeKey, name: store.name, city: store.city },
     days,
     summary: {
