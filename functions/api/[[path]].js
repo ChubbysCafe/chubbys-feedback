@@ -24,7 +24,7 @@ const STORES = {
   lehi: {
     name: "Chubby's Express",
     city: "Lehi, Utah",
-    googleReviewUrl: "https://search.google.com/local/writereview?placeid=ChIJ5UZh6GJ_TYcRSu4wUnUo_9U",
+    googleReviewUrl: "https://g.page/r/CUruMFJ1KP_VEBM/review",
   },
 };
 
