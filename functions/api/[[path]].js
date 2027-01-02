@@ -41,7 +41,7 @@ const DEALS_PER_MONTH = 4;            // most deals texts a month, stated on the
 const PIN_TRIES = 10;                 // wrong PINs allowed per 15 minutes per network
 const DAY = 24 * 60 * 60 * 1000;
 // Google review test: until this time, Loved it guests are split 50/50 between
-// "ask"  = Google review screen first ("No thanks, get my cookie" always offered), then the cookie screen
+// "ask"  = Google review screen first ("No thanks, I only want a cookie" always offered), then the cookie screen
 // "same" = the earlier single screen (Google button with the cookie step below it).
 // After it ends everyone gets "ask". The results page compares the two groups.
 const GOOGLE_TEST_UNTIL = Date.parse("2026-12-25T06:59:59Z"); // end of Dec 24, 2026, Utah time
